@@ -1,0 +1,20 @@
+{
+  "listing_slug": "apibase-webhook-verifier-ts-signature-idempotency-response-ba6d0e",
+  "order_id": "b812eafd-a57b-4866-b2f1-a0c6bbb2b1ef",
+  "payment_tx": "0x33e9ede246f851669123c7c2d92e0ccf09d22391906cef4d9b54880de81b0048",
+  "listing_size_bytes": 29111,
+  "files": {
+    "correct": {
+      "path": "fixtures/correct/apibase-webhook-verifier.zip",
+      "bytes": 28915,
+      "sha256": "1ca3223dca67612eeb2950ca598983ce3cce71521a8162d62ca7e37df5e5002f",
+      "host_as": "<your-host>/demo/correct/apibase-webhook-verifier.zip"
+    },
+    "wrong": {
+      "path": "fixtures/wrong/apibase-webhook-verifier.zip",
+      "bytes": 30255,
+      "sha256": "681cd4ada826ca32d668bb234ba1c4255045ffcc3a5969a02032548c250dcf2c",
+      "host_as": "<your-host>/demo/wrong/apibase-webhook-verifier.zip"
+    }
+  }
+}

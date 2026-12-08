@@ -1,0 +1,17 @@
+{
+  "name": "soukbase-delivery-court",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Soukbase Delivery Court: a GenLayer Intelligent Contract that rules whether a delivered digital good matches its Soukbase listing.",
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "demo": "node scripts/demo.mjs",
+    "test": "node --test scripts/demo.test.mjs",
+    "check:js": "node --check scripts/demo.mjs && node --check web/court.js && node --test scripts/demo.test.mjs"
+  },
+  "dependencies": {
+    "genlayer-js": "2.0.0"
+  }
+}

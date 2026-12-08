@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Soukbase Delivery Court</title>
+<script type="importmap">
+{ "imports": {
+  "genlayer-js": "https://esm.sh/genlayer-js@2.0.0",
+  "genlayer-js/chains": "https://esm.sh/genlayer-js@2.0.0/chains",
+  "genlayer-js/types": "https://esm.sh/genlayer-js@2.0.0/types"
+} }
+</script>
+<style>
+  :root { color-scheme: light dark; --ok:#1a7f37; --bad:#b42318; --mid:#8a6100; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.4rem; margin-bottom: .25rem; }
+  p.lead { margin-top: 0; opacity: .8; }
+  label { display: block; margin: .8rem 0 .2rem; font-weight: 600; }
+  input, select, textarea { width: 100%; box-sizing: border-box; padding: .5rem; font: inherit; }
+  .row { display: flex; gap: .5rem; } .row > * { flex: 1; }
+  button { padding: .6rem 1rem; font: inherit; cursor: pointer; margin-top: 1rem; }
+  button:disabled { opacity: .5; cursor: default; }
+  ol#steps { padding-left: 1.2rem; } ol#steps li { margin: .2rem 0; word-break: break-all; }
+  #verdict { margin-top: 1rem; padding: 1rem; border: 2px solid; border-radius: .5rem; display: none; }
+  #verdict.AS_LISTED { border-color: var(--ok); } #verdict.NOT_AS_LISTED { border-color: var(--bad); }
+  #verdict.UNDETERMINED, #verdict.INVALID_EVIDENCE { border-color: var(--mid); }
+  #verdict h2 { margin: 0 0 .3rem; font-size: 1.2rem; }
+  pre { white-space: pre-wrap; word-break: break-all; font-size: .85rem; }
+  .err { color: var(--bad); }
+  small { opacity: .75; }
+</style>
+</head>
+<body>
+<h1>Soukbase Delivery Court</h1>
+<p class="lead">Bought a file on Soukbase and it is not what the listing promised? File a case. Validators on GenLayer fetch the public receipt, the listing and your file, and write a public verdict. No money moves: Soukbase never holds any. The verdict is the seller's reputation.</p>
+
+<form id="f" autocomplete="off">
+  <div class="row">
+    <div><label for="network">Network</label>
+      <select id="network"><option value="testnetBradbury">GenLayer Bradbury testnet</option><option value="studionet">GenLayer Studio</option></select></div>
+    <div><label for="address">Court contract</label><input id="address" placeholder="0x..." required></div>
+  </div>
+  <label for="slug">Listing slug</label><input id="slug" required>
+  <div class="row">
+    <div><label for="order">Order id</label><input id="order" required></div>
+    <div><label for="tx">Payment transaction</label><input id="tx" placeholder="0x..." required></div>
+  </div>
+  <label for="url">Delivered file URL (https)</label><input id="url" type="url" required>
+  <label for="sha">SHA-256 of the file you received</label>
+  <div class="row"><input id="sha" placeholder="64 hex characters" required><button type="button" id="hash" style="flex:0 0 auto;margin-top:0">Compute from URL</button></div>
+  <small>Computing from the URL works only if the host allows cross-origin reads. Otherwise run <code>shasum -a 256 file</code> and paste the result.</small>
+  <label for="claim">What is wrong?</label><textarea id="claim" rows="3" maxlength="1000" required></textarea>
+  <button type="button" id="connect">Connect wallet</button>
+  <button type="submit" id="go" disabled>File case and ask for the ruling</button>
+</form>
+
+<h2>Progress</h2>
+<ol id="steps"></ol>
+<div id="verdict" aria-live="polite"></div>
+<p id="error" class="err" role="alert"></p>
+
+<script type="module">
+import { createClient } from "genlayer-js";
+import { testnetBradbury, studionet } from "genlayer-js/chains";
+import { fileAndRule, readCase, sha256Hex, VERDICT_TEXT } from "./court.js";
+
+const CHAINS = { testnetBradbury, studionet };
+const $ = (id) => document.getElementById(id);
+const q = new URLSearchParams(location.search);
+for (const k of ["network", "address", "slug", "order", "tx", "url", "sha", "claim"]) if (q.get(k)) $(k).value = q.get(k);
+
+let account = null;
+
+$("connect").onclick = async () => {
+  try {
+    if (!window.ethereum) throw new Error("No wallet found. Install a browser wallet such as MetaMask.");
+    [account] = await window.ethereum.request({ method: "eth_requestAccounts" });
+    $("connect").textContent = "Connected " + account.slice(0, 6) + "..." + account.slice(-4);
+    $("go").disabled = false;
+    $("error").textContent = "";
+  } catch (e) { $("error").textContent = e.message; }
+};
+
+$("hash").onclick = async () => {
+  try {
+    const r = await fetch($("url").value);
+    if (!r.ok) throw new Error("The host answered " + r.status);
+    $("sha").value = await sha256Hex(await r.arrayBuffer());
+    $("error").textContent = "";
+  } catch (e) { $("error").textContent = "Could not read the file from the browser (" + e.message + "). Paste the SHA-256 instead."; }
+};
+
+const LABELS = {
+  "estimating-fees": "Estimating GenLayer fees", fees: "Fee quoted", signing: "Waiting for your wallet to sign",
+  submitted: "Transaction submitted", decided: "Validators reached a decision", "case-filed": "Case stored on chain",
+  "provisional-verdict": "Verdict decided (appeal window still open)", "waiting-finalization": "Waiting for finalization",
+  finalized: "Finalized",
+};
+
+function log(s) {
+  const li = document.createElement("li");
+  const explorer = CHAINS[$("network").value].blockExplorers?.default?.url;
+  li.textContent = (LABELS[s.step] ?? s.step) + (s.functionName ? " (" + s.functionName + ")" : "") +
+    (s.caseId ? ": case " + s.caseId : "") + (s.verdict ? ": " + s.verdict : "") + (s.ok === false ? ": FAILED " + s.result : "");
+  if (s.hash && explorer) { li.append(" "); const a = document.createElement("a"); a.href = explorer + "/tx/" + s.hash; a.textContent = "view tx"; a.target = "_blank"; a.rel = "noopener"; li.append(a); }
+  $("steps").append(li);
+}
+
+function show(c, finalized) {
+  const v = $("verdict");
+  v.className = c.verdict; v.style.display = "block"; v.replaceChildren();
+  const h = document.createElement("h2"); h.textContent = c.verdict + " (" + c.code + ")"; v.append(h);
+  const p = document.createElement("p"); p.textContent = (VERDICT_TEXT[c.verdict] ?? "") + (finalized ? " Finalized." : " Not finalized yet."); v.append(p);
+  const pre = document.createElement("pre");
+  pre.textContent = "seller: " + c.seller + "\nobserved facts (agreed by validators):\n" + JSON.stringify(c.facts, null, 1) +
+    "\nmodel commentary (advisory, not agreed):\n" + JSON.stringify(c.commentary_unverified, null, 1);
+  v.append(pre);
+}
+
+$("f").onsubmit = async (e) => {
+  e.preventDefault();
+  $("steps").replaceChildren(); $("verdict").style.display = "none"; $("error").textContent = ""; $("go").disabled = true;
+  try {
+    const chain = CHAINS[$("network").value];
+    const reader = createClient({ chain });
+    const writer = createClient({ chain, account, provider: window.ethereum });
+    await writer.connect($("network").value); // switches the wallet to the right network
+    // Reads go straight to the RPC; writes are signed by the wallet.
+    const client = {
+      estimateTransactionFeesForWrite: (a) => writer.estimateTransactionFeesForWrite(a),
+      writeContract: (a) => writer.writeContract(a),
+      waitForDecision: (a) => reader.waitForDecision(a),
+      waitForFinalization: (a) => reader.waitForFinalization(a),
+      readContract: (a) => reader.readContract(a),
+    };
+    const out = await fileAndRule(client, {
+      account, address: $("address").value.trim(),
+      filing: { slug: $("slug").value.trim(), orderId: $("order").value.trim(), deliveryUrl: $("url").value.trim(),
+                sha256: $("sha").value.trim().toLowerCase(), paymentTx: $("tx").value.trim(), claim: $("claim").value.trim() },
+    }, (s) => {
+      log(s);
+      if (s.step === "provisional-verdict") readCase(client, $("address").value.trim(), s.caseId).then((c) => show(c, false));
+    });
+    show(out.final, true);
+  } catch (err) {
+    $("error").textContent = String(err.shortMessage ?? err.message ?? err).slice(0, 400);
+  } finally { $("go").disabled = !account; }
+};
+</script>
+</body>
+</html>
