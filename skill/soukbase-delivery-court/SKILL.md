@@ -66,7 +66,7 @@ rule(case_id)
 - `payment_tx`: the 0x transaction hash of the x402 payment.
 - `claim`: up to 1000 characters on what looks wrong. Treated as untrusted by the court.
 
-Run it with the demo script (genlayer-js 2.0.0, fee estimation included):
+Run it with the demo script (genlayer-js 2.2.0, fee estimation included):
 
 ```bash
 export COURT_ADDRESS=0x...            # deployed court

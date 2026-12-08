@@ -62,7 +62,7 @@ To route it from the master skill, add one row under layer 6 of `internet-court-
 ```
 contracts/soukbase_delivery_court.py   the Intelligent Contract (GenVM v0.4, py-genlayer:kzybg...)
 tests/                                 54 direct-mode tests (mocked web and model)
-scripts/demo.mjs, demo.test.mjs        CLI that files a case and follows it to FINALIZED (genlayer-js 2.0.0)
+scripts/demo.mjs, demo.test.mjs        CLI that files a case and follows it to FINALIZED (genlayer-js 2.2.0)
 scripts/live-studionet.mjs             deploys on Studio with a throwaway account and runs both demo cases
 web/index.html, web/court.js           static page: paste a filing, connect a wallet, watch the lifecycle
 skill/soukbase-delivery-court/         the Internet Court connector skill
@@ -110,9 +110,18 @@ node scripts/demo.mjs --slug <slug> --order <order_id> --tx <payment_tx> \
   --claim "This is a CSV tool, not a webhook verifier."
 ```
 
-The script quotes fees (simulation first, then the network default estimate, then the SDK default), passes them as `fees`, waits for a decision, prints the provisional verdict, then waits for FINALIZED and prints the verdict, the observed facts and explorer links. `--no-finalize` stops at the decision. It needs no state read: `file_case` returns the case id and `rule` returns the verdict record as a JSON string, and the script reads both from the transaction receipts. Where reads work (Studio) it also prints the model commentary and the seller record.
+The script quotes fees (simulation first, then the network default estimate, then the SDK default), passes them as `fees`, waits for a decision, prints the provisional verdict, then waits for FINALIZED and prints the verdict, the observed facts and the transaction ids. `--no-finalize` stops at the decision. Where the receipt carries the return value (Studio) the script uses it. Where it does not (Bradbury) the script reads the chain instead, see "Bradbury read path" below. Before the first write it checks `isGhostContract(court)` on the consensus contract the SDK addresses and stops with a named error if the court is not registered there.
 
-Browser: serve `web/` with any static server (`python3 -m http.server -d web`) and open it with the network and contract address in the query string. It uses genlayer-js 2.0.0 from esm.sh and a wallet.
+Resuming and re-reading (no typed case id is accepted; the id is always derived from the chain):
+
+```bash
+COURT_FROM_BLOCK=904273 COURT_ADDRESS=0x... GENLAYER_PRIVATE_KEY=0x... node scripts/demo.mjs --file-tx <file_case tx id>
+COURT_FROM_BLOCK=904273 COURT_ADDRESS=0x... node scripts/demo.mjs --rule-tx <rule tx id>     # read-only, needs no key
+```
+
+`--file-tx` reads the filing from the transaction calldata and never sends `file_case`. If the court queue already holds a successful `rule` for that case it reads that transaction, otherwise it sends `rule`. Transaction links are printed only when `COURT_EXPLORER_TX` is set (a prefix such as `https://host/tx/`), which is done after a browser has shown the court address and the transaction id on that explorer.
+
+Browser: serve `web/` with any static server (`python3 -m http.server -d web`) and open it with the network and contract address in the query string. It uses genlayer-js 2.2.0 from esm.sh and a wallet. On Bradbury the page has no log reader, so it stops after `file_case` with an error that shows the transaction id and the `--file-tx` command; the page is measured on Studio only.
 
 ## Demo fixtures
 
@@ -149,15 +158,22 @@ What the first live run taught us, both fixed here:
 
 ### GenLayer Bradbury testnet
 
-A court was deployed on Bradbury at `0x36b23468c7ED56Ad767cFF2f1FFf2547787257F2` (trusted hosts `files.soukbase.com,raw.githubusercontent.com`) from the first commit. That contract predates the receipt return values described below and must be redeployed before the scripts here can run against it. No case has been ruled on Bradbury yet.
+A court was deployed on Bradbury at `0x36b23468c7ED56Ad767cFF2f1FFf2547787257F2` (trusted hosts `files.soukbase.com,raw.githubusercontent.com`) from the first commit. It belongs to an older consensus deployment (see below) and cannot be used with the scripts here.
 
-What does and does not work on Bradbury, as measured by the dispatcher on 2026-12-08:
+A second court was deployed on 2026-12-08 at `0x0C65260D1D9FBB1a64420575CC7732485947E5Ed` (same trusted hosts) with the same contract file (sha256 `02b2d0856b55177623e16c4887e4cbff68691c8659ac665726821e6491aaa7ae`). Deploy tx `0x0b862f967dee978e9154d67a9cf1402bc5cadfd6f40ceaeb5356ac2c8f889f73` is FINALIZED, MAJORITY_AGREE, FINISHED_WITH_RETURN, and its decoded code hash matches. No case has been ruled on Bradbury yet: this section describes what the scripts do and what was measured, not a live run.
 
-- The Bradbury RPC has no `gen_call` (error -32601). So `readContract` fails there, and so does `estimateTransactionFeesForWrite`, which simulates the write.
-- The `genlayer` CLI cannot file a case: it turns an unquoted `0x...` argument into a number and keeps the quote characters of a quoted one, so the transaction hash and the SHA-256 fail the contract's format checks. Use `scripts/demo.mjs` (genlayer-js).
-- The scripts therefore take fees from the network default estimate when simulation is unavailable, take the case id from the `file_case` receipt, and take the verdict from the `rule` receipt.
-- What still cannot be shown on Bradbury without `gen_call`: the stored model commentary (`commentary_unverified`) and the seller record. The verdict, code and every observed fact are in the `rule` return value. For the commentary, open the transaction in the Bradbury explorer.
-- Whether a Bradbury receipt carries the return value in the same place as Studio (`consensus_data.leader_receipt[0].result.payload`) has not been checked live. If it does not, `scripts/demo.mjs` fails with "rule returned no verdict in its receipt" rather than guessing.
+Measured by the dispatcher on 2026-12-08:
+
+- Two consensus deployments exist for chain 4221. genlayer-js 2.2.0 addresses `0x0f4F0e05475723790E4a2ed0598370783C300926`; 2.0.0 addressed `0x2E2766cbc3E5e61Ce93bBcdCBb3eAcB82082A019`. The first court, `0x36b23468c7ED56Ad767cFF2f1FFf2547787257F2`, belongs to the older set and cannot be used with this SDK. `0x0C65...` is registered on the new one (`isGhostContract` is true). This repo uses 2.2.0 only.
+- The preset RPC has no `gen_call`, so `readContract` and fee simulation fail there. Reads that go through `gen_call` work on `https://rpc.bradbury.genlayer.com` (measured `GENLAYER_READ_RPC` value on 2026-12-08: `get_config` answered `{"cases":0,"trusted_delivery_hosts":"files.soukbase.com,raw.githubusercontent.com"}`). It is optional: when set, the script cross-checks the chain reading against `get_case` and stops on a mismatch.
+- Bradbury receipts carry no return value. The CLI cannot file a case either: it turns a `0x...` argument into a number and keeps the quote characters of a quoted one, so the transaction hash and the SHA-256 fail the contract's format checks. Use `scripts/demo.mjs`.
+- `COURT_FROM_BLOCK` for this court is **904273**, not the deploy's `activationBlock` 904274: the deploy's `NewTransaction` log sits one block before its activation block, and a scan from 904274 finds nothing. A scan from 894274 in 10 000-block chunks finds exactly one log, the deploy. No range limit error appeared at 10 000 blocks.
+
+### Bradbury read path
+
+- **Verdict.** `getTransaction` on the `rule` tx (eth_call only). The script requires ACCEPTED or FINALIZED, AGREE or MAJORITY_AGREE, FINISHED_WITH_RETURN, recipient = court, and call `rule(<case id>)`. It decodes `eqBlocksOutputs` (a calldata map `{nd_outs: [bytes]}`; one element, first byte `00` = return, the rest is the leader's `{verdict, code, facts, commentary}`) and requires `facts.artifact_sha256` to equal the filed sha (null prints "binding not confirmed by facts"). This is the leader's output that validators voted to agree with on verdict, code and facts; the stored record equals it by the deployed code but is not read back, and the commentary is not agreed.
+- **Case id.** `file_case` is deterministic, so its return value is nowhere in the stored transaction. The id is derived: `eth_getLogs` for `NewTransaction` with `recipient` = court from `COURT_FROM_BLOCK` in 10 000-block chunks, every transaction fetched in log order, an undecided earlier transaction is a "queue not settled" error, and the id is the number of successful `file_case` transactions up to and including ours. It is reported as `derived-from-chain-queue`.
+- Not measured yet: a non-empty `eqBlocksOutputs` produced by a real `rule` on the new set (the decoder is tested on the measured empty value and on a sample built with the SDK's calldata encoder, whose shape matches the saved non-empty receipts: a map with one 220-byte element starting with `00`).
 
 ## Limits
 
@@ -176,7 +192,7 @@ What does and does not work on Bradbury, as measured by the dispatcher on 2026-1
 
 - **Receipt first.** Without a paid receipt for this listing and this transaction there is no case. This is what keeps the court from being a free reputation weapon, and it uses live Soukbase data.
 - **The promise is the structured fields, not the description.** The long description is prose that a fixed rubric would hold the file to feature by feature; a live run showed it flipping an honest stand-in to NOT_AS_LISTED.
-- **Write methods return their result.** `file_case` returns the case id and `rule` returns the verdict as a JSON string, so a client on an RPC without `gen_call` can read both from the receipt.
+- **Write methods return their result.** `file_case` returns the case id and `rule` returns the verdict as a JSON string; on Studio the receipt carries both. On Bradbury the receipt has no return value and the scripts read the chain instead (see above).
 - **Label from checks, not from prose.** Validators compare a derived label. Small differences in model wording cannot split consensus.
 - **Facts, not commentary, are agreed.** Commentary is stored and labelled advisory.
 - **Size tolerance of 10 percent and 4096 bytes.** A personalised copy can differ slightly from the listing. Beyond the band the size check decides alone and the model is skipped.

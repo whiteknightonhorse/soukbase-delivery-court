@@ -41,6 +41,7 @@ for (const [label, expected, claim] of [
 ]) {
   const f = meta.files[label];
   const out = await fileAndRule(client, {
+    chain: studionet,
     account, address, waitFinalized: false,
     filing: { slug: meta.listing_slug, orderId: meta.order_id, paymentTx: meta.payment_tx,
               deliveryUrl: `${base}${label}/apibase-webhook-verifier.zip`, sha256: f.sha256, claim },

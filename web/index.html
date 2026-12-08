@@ -6,9 +6,9 @@
 <title>Soukbase Delivery Court</title>
 <script type="importmap">
 { "imports": {
-  "genlayer-js": "https://esm.sh/genlayer-js@2.0.0",
-  "genlayer-js/chains": "https://esm.sh/genlayer-js@2.0.0/chains",
-  "genlayer-js/types": "https://esm.sh/genlayer-js@2.0.0/types"
+  "genlayer-js": "https://esm.sh/genlayer-js@2.2.0",
+  "genlayer-js/chains": "https://esm.sh/genlayer-js@2.2.0/chains",
+  "genlayer-js/types": "https://esm.sh/genlayer-js@2.2.0/types"
 } }
 </script>
 <style>
@@ -94,7 +94,7 @@ $("hash").onclick = async () => {
 const LABELS = {
   "estimating-fees": "Estimating GenLayer fees", fees: "Fee quoted", signing: "Waiting for your wallet to sign",
   submitted: "Transaction submitted", decided: "Validators reached a decision", "case-filed": "Case stored on chain",
-  "provisional-verdict": "Verdict decided (appeal window still open)", "read-unavailable": "This RPC cannot read contract state; the verdict above comes from the transaction receipt", "waiting-finalization": "Waiting for finalization",
+  "provisional-verdict": "Verdict decided (appeal window still open)", "read-unavailable": "This RPC cannot read contract state; the verdict above is read from the rule transaction", registered: "Court is registered on the consensus contract", "waiting-finalization": "Waiting for finalization",
   finalized: "Finalized",
 };
 
@@ -134,9 +134,10 @@ $("f").onsubmit = async (e) => {
       waitForDecision: (a) => reader.waitForDecision(a),
       waitForFinalization: (a) => reader.waitForFinalization(a),
       readContract: (a) => reader.readContract(a),
+      call: (a) => reader.call(a), // registration preflight (eth_call)
     };
     const out = await fileAndRule(client, {
-      account, address: $("address").value.trim(),
+      chain, account, address: $("address").value.trim(),
       filing: { slug: $("slug").value.trim(), orderId: $("order").value.trim(), deliveryUrl: $("url").value.trim(),
                 sha256: $("sha").value.trim().toLowerCase(), paymentTx: $("tx").value.trim(), claim: $("claim").value.trim() },
     }, (s) => {
@@ -145,7 +146,7 @@ $("f").onsubmit = async (e) => {
     });
     show(out.final ?? out.provisional, Boolean(out.final), out.storedCase);
   } catch (err) {
-    $("error").textContent = String(err.shortMessage ?? err.message ?? err).slice(0, 400);
+    $("error").textContent = String(err.shortMessage ?? err.message ?? err).slice(0, 800);
   } finally { $("go").disabled = !account; }
 };
 </script>
