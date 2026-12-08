@@ -372,3 +372,24 @@ def test_binary_and_corrupt_zip_do_not_crash(court, world, direct_vm):
         cid = file_default(court, blob, order_id=oid)
         court.rule(cid)
         assert ruled(court, cid)["verdict"] == "UNDETERMINED"
+
+
+# ---------------------------------- return values (for RPCs that cannot read state)
+
+def test_write_methods_return_what_a_receipt_needs(court, world):
+    world.all()
+    court.file_case(SLUG, ORDER, DELIVERY, sha(ARTIFACT), TX, "wrong file")
+    assert court.case_id_for_order(ORDER, sha(ARTIFACT)) == "1"
+    ruling = json.loads(court.rule("1"))
+    assert (ruling["case_id"], ruling["verdict"], ruling["code"], ruling["seller"]) == ("1", "AS_LISTED", "LLM_AS_LISTED", SELLER)
+    assert ruling["facts"]["artifact_sha256"] == sha(ARTIFACT)
+
+
+def test_promise_sent_to_the_model_leaves_out_the_free_text_description(court, world, direct_vm):
+    world.all(judgement=None)
+    # Mocks match in order. If the description text reached the prompt, the first mock answers "bad".
+    world.llm(r"(?s)A TypeScript library that checks webhook signatures\.", BAD_JUDGEMENT)
+    world.llm(r"(?s)LISTING PROMISE.*\"purpose\"", GOOD_JUDGEMENT)
+    cid = file_default(court)
+    court.rule(cid)
+    assert ruled(court, cid)["verdict"] == "AS_LISTED"

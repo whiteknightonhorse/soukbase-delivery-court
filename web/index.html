@@ -63,7 +63,7 @@
 <script type="module">
 import { createClient } from "genlayer-js";
 import { testnetBradbury, studionet } from "genlayer-js/chains";
-import { fileAndRule, readCase, sha256Hex, VERDICT_TEXT } from "./court.js";
+import { fileAndRule, sha256Hex, VERDICT_TEXT } from "./court.js";
 
 const CHAINS = { testnetBradbury, studionet };
 const $ = (id) => document.getElementById(id);
@@ -94,7 +94,7 @@ $("hash").onclick = async () => {
 const LABELS = {
   "estimating-fees": "Estimating GenLayer fees", fees: "Fee quoted", signing: "Waiting for your wallet to sign",
   submitted: "Transaction submitted", decided: "Validators reached a decision", "case-filed": "Case stored on chain",
-  "provisional-verdict": "Verdict decided (appeal window still open)", "waiting-finalization": "Waiting for finalization",
+  "provisional-verdict": "Verdict decided (appeal window still open)", "read-unavailable": "This RPC cannot read contract state; the verdict above comes from the transaction receipt", "waiting-finalization": "Waiting for finalization",
   finalized: "Finalized",
 };
 
@@ -107,14 +107,15 @@ function log(s) {
   $("steps").append(li);
 }
 
-function show(c, finalized) {
+function show(c, finalized, stored) {
   const v = $("verdict");
   v.className = c.verdict; v.style.display = "block"; v.replaceChildren();
   const h = document.createElement("h2"); h.textContent = c.verdict + " (" + c.code + ")"; v.append(h);
   const p = document.createElement("p"); p.textContent = (VERDICT_TEXT[c.verdict] ?? "") + (finalized ? " Finalized." : " Not finalized yet."); v.append(p);
   const pre = document.createElement("pre");
   pre.textContent = "seller: " + c.seller + "\nobserved facts (agreed by validators):\n" + JSON.stringify(c.facts, null, 1) +
-    "\nmodel commentary (advisory, not agreed):\n" + JSON.stringify(c.commentary_unverified, null, 1);
+    (stored ? "\nmodel commentary (advisory, not agreed):\n" + JSON.stringify(stored.commentary_unverified, null, 1)
+            : "\n(model commentary needs a state read; this RPC has none. Open the transaction in the explorer.)");
   v.append(pre);
 }
 
@@ -140,9 +141,9 @@ $("f").onsubmit = async (e) => {
                 sha256: $("sha").value.trim().toLowerCase(), paymentTx: $("tx").value.trim(), claim: $("claim").value.trim() },
     }, (s) => {
       log(s);
-      if (s.step === "provisional-verdict") readCase(client, $("address").value.trim(), s.caseId).then((c) => show(c, false));
+      if (s.step === "provisional-verdict") show(s.ruling, false);
     });
-    show(out.final, true);
+    show(out.final ?? out.provisional, Boolean(out.final), out.storedCase);
   } catch (err) {
     $("error").textContent = String(err.shortMessage ?? err.message ?? err).slice(0, 400);
   } finally { $("go").disabled = !account; }

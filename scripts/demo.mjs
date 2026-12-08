@@ -50,7 +50,7 @@ export function parseCli(argv, env) {
 
 function printStep(s) {
   const t = new Date().toISOString().slice(11, 19);
-  const extra = s.hash ? ` ${s.hash}` : s.caseId ? ` case ${s.caseId}` : s.feeValue ? ` fee ${s.feeValue}` : "";
+  const extra = s.hash ? ` ${s.hash}` : s.caseId ? ` case ${s.caseId}` : s.feeValue ? ` fee ${s.feeValue} (${s.feeSource})` : "";
   console.log(`${t}  ${s.step}${s.functionName ? " (" + s.functionName + ")" : ""}${extra}${s.verdict ? " -> " + s.verdict + " " + s.code : ""}`);
 }
 
@@ -67,9 +67,15 @@ async function main() {
   console.log(VERDICT_TEXT[c.verdict] ?? "");
   console.log("seller", c.seller);
   console.log("observed facts", JSON.stringify(c.facts));
-  console.log("model commentary (not agreed by validators)", JSON.stringify(c.commentary_unverified));
-  const rec = await client.readContract({ address: cfg.address, functionName: "seller_record", args: [c.seller], jsonSafeReturn: true });
-  console.log("seller record", JSON.stringify(rec));
+  if (out.storedCase) {
+    console.log("model commentary (not agreed by validators)", JSON.stringify(out.storedCase.commentary_unverified));
+    try {
+      const rec = await client.readContract({ address: cfg.address, functionName: "seller_record", args: [c.seller], jsonSafeReturn: true });
+      console.log("seller record", JSON.stringify(rec));
+    } catch { /* optional */ }
+  } else {
+    console.log("this RPC cannot read contract state (no gen_call): commentary and seller record are not shown; the verdict above is from the transaction receipt");
+  }
   const ex = chain.blockExplorers?.default?.url;
   if (ex) {
     console.log("file_case tx", `${ex}/tx/${out.fileHash}`);

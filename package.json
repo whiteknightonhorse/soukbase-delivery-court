@@ -9,7 +9,7 @@
   "scripts": {
     "demo": "node scripts/demo.mjs",
     "test": "node --test scripts/demo.test.mjs",
-    "check:js": "node --check scripts/demo.mjs && node --check web/court.js && node --test scripts/demo.test.mjs"
+    "check:js": "node --check scripts/demo.mjs && node --check web/court.js && node --check scripts/live-studionet.mjs && node --test scripts/demo.test.mjs"
   },
   "dependencies": {
     "genlayer-js": "2.0.0"

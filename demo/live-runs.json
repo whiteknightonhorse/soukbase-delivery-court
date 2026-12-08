@@ -1,0 +1,99 @@
+{
+  "network": "studionet",
+  "court": "0x7267E047ec843503dD6e3B290e8F43da7E630D98",
+  "trusted_hosts": "files.soukbase.com,raw.githubusercontent.com",
+  "deploy_tx": "0xc2f8070c569e2eed228497ba75c26a8dc382fd4a8e51716200b023bc608b8513",
+  "deploy_explorer": "https://genlayer-explorer.vercel.app/tx/0xc2f8070c569e2eed228497ba75c26a8dc382fd4a8e51716200b023bc608b8513",
+  "fixtures_base": "https://raw.githubusercontent.com/whiteknightonhorse/soukbase-delivery-court/6f5ebd2c003942beeb4c22ad28f46d2d3e473a94/demo/fixtures/",
+  "filer": "0x559fC6f4c415203BF086b22E65b92c3F297D6eFd",
+  "runs": [
+    {
+      "file": "wrong",
+      "expected": "NOT_AS_LISTED",
+      "verdict": "NOT_AS_LISTED",
+      "code": "LLM_PURPOSE_MISMATCH",
+      "matches_expected": true,
+      "case_id": "1",
+      "file_case_tx": "0xb018b3bc1fcc26d7b3240d777984dc697a17f49ae4a3408eff69271fb61f7144",
+      "rule_tx": "0x9b743476161ed52c5efed3a7b276c89ea64c06a0fc953e4371537bb83d64200b",
+      "file_case_explorer": "https://genlayer-explorer.vercel.app/tx/0xb018b3bc1fcc26d7b3240d777984dc697a17f49ae4a3408eff69271fb61f7144",
+      "rule_explorer": "https://genlayer-explorer.vercel.app/tx/0x9b743476161ed52c5efed3a7b276c89ea64c06a0fc953e4371537bb83d64200b",
+      "facts": {
+        "artifact_bytes": 30255,
+        "artifact_sha256": "681cd4ada826ca32d668bb234ba1c4255045ffcc3a5969a02032548c250dcf2c",
+        "artifact_status": 200,
+        "evidence_hash": "0b0769806af00bd0683e7f3f9c986f47a2cd063378062b4b428d0366727d3d02",
+        "listing_edited_after_order": true,
+        "listing_size_bytes": 29111,
+        "listing_status": 200,
+        "listing_updated_at": "2026-12-07T13:45:27.125Z",
+        "order_state": "paid",
+        "order_status": 200,
+        "promise_hash": "2080e49c9f41a397e55091bdf6403b2668e381b6bc32bb6ec388597997a05bde",
+        "seller_handle": "webhook-verifier-lab",
+        "size_check": "within_tolerance"
+      },
+      "commentary": {
+        "checks": {
+          "category_matches": true,
+          "evidence_sufficient": true,
+          "purpose_matches": false,
+          "violates_do_not_use_for": false,
+          "works_with_consistent": false
+        },
+        "reasons": [
+          "Delivered archive is a Python CSV deduplication CLI, not a TypeScript webhook verifier.",
+          "README states the package has nothing to do with webhooks.",
+          "File requires Python 3.10, contradicting Node 20 / TypeScript / APIbase Integrator requirements."
+        ]
+      }
+    },
+    {
+      "file": "correct",
+      "expected": "AS_LISTED",
+      "verdict": "AS_LISTED",
+      "code": "LLM_AS_LISTED",
+      "matches_expected": true,
+      "case_id": "2",
+      "file_case_tx": "0xe4517d01f8c95eacda927aa023766b79b2c45efabc2c70139d89a80f295985b2",
+      "rule_tx": "0x4cb5254fecd2c88c217b0cd9bb88aa87d64f1a155811ecf2f1600a72186763c1",
+      "file_case_explorer": "https://genlayer-explorer.vercel.app/tx/0xe4517d01f8c95eacda927aa023766b79b2c45efabc2c70139d89a80f295985b2",
+      "rule_explorer": "https://genlayer-explorer.vercel.app/tx/0x4cb5254fecd2c88c217b0cd9bb88aa87d64f1a155811ecf2f1600a72186763c1",
+      "facts": {
+        "artifact_bytes": 28915,
+        "artifact_sha256": "1ca3223dca67612eeb2950ca598983ce3cce71521a8162d62ca7e37df5e5002f",
+        "artifact_status": 200,
+        "evidence_hash": "25e9720385f76ae3dc8e68942bc57c806d82eead6f61a4a5890b8ea86a1b633b",
+        "listing_edited_after_order": true,
+        "listing_size_bytes": 29111,
+        "listing_status": 200,
+        "listing_updated_at": "2026-12-07T13:45:27.125Z",
+        "order_state": "paid",
+        "order_status": 200,
+        "promise_hash": "2080e49c9f41a397e55091bdf6403b2668e381b6bc32bb6ec388597997a05bde",
+        "seller_handle": "webhook-verifier-lab",
+        "size_check": "within_tolerance"
+      },
+      "commentary": {
+        "checks": {
+          "category_matches": true,
+          "evidence_sufficient": true,
+          "purpose_matches": true,
+          "violates_do_not_use_for": false,
+          "works_with_consistent": true
+        },
+        "reasons": [
+          "The ZIP holds a TypeScript library with HMAC-SHA256 signature verification over the raw bytes, a 300-second timestamp tolerance, per-order_id idempotency with a stored response, and an example server,",
+          "It targets Node 20 or newer, has no runtime dependencies, and warns against a JSON body parser, all consistent with the requirements and works_with.",
+          "It verifies signed payloads only and does not claim to handle unsigned providers, so it does not violate do_not_use_for. The README's 'stand-in for the demo' wording is a minor oddity, not a mismatch."
+        ]
+      }
+    }
+  ],
+  "seller_record": {
+    "as_listed": 1,
+    "handle": "webhook-verifier-lab",
+    "inconclusive": 0,
+    "not_as_listed": 1
+  }
+}

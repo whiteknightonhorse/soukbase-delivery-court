@@ -284,8 +284,10 @@ def _promise_of(listing: dict) -> dict:
         "formats": a.get("formats"),
         "licence": lic.get("spdx") if isinstance(lic, dict) else lic,
         "size_bytes": size.get("bytes") if isinstance(size, dict) else None,
-        "description": (listing.get("description") or "")[:1500],
     }
+    # The long free-text description is left out on purpose: it is marketing prose that a
+    # fixed rubric would hold the file to feature by feature. The promise is the structured
+    # fields a seller fills in: purpose, category, works_with, requirements, do_not_use_for.
 
 
 def _size_check(listing_bytes, actual: int) -> str:
@@ -453,8 +455,10 @@ class SoukbaseDeliveryCourt(gl.contract.Contract):
 
     @gl.public.write
     def file_case(self, listing_slug: str, order_id: str, delivery_url: str,
-                  delivery_sha256: str, payment_tx: str, claim: str) -> None:
-        """Anyone may file. Input is checked before consensus; one case per order and file."""
+                  delivery_sha256: str, payment_tx: str, claim: str) -> str:
+        """Anyone may file. Input is checked before consensus; one case per order and file.
+        Returns the case id, so a client that cannot call views (Bradbury has no gen_call)
+        can read it from the transaction receipt."""
         slug, order_id, url, sha, tx, claim = check_filing(
             listing_slug, order_id, delivery_url, delivery_sha256, payment_tx, claim, self.trusted_hosts)
         key = order_id + ":" + sha
@@ -470,11 +474,13 @@ class SoukbaseDeliveryCourt(gl.contract.Contract):
         if slug not in self.cases_of_listing:
             self.cases_of_listing[slug] = []
         self.cases_of_listing[slug].append(cid)
+        return cid
 
     @gl.public.write
-    def rule(self, case_id: str) -> None:
+    def rule(self, case_id: str) -> str:
         """Anyone may ask for the ruling. Leader and validators each fetch the receipt,
-        the listing and the file themselves."""
+        the listing and the file themselves. Returns the stored verdict record, so the
+        verdict can be read from the transaction receipt without a view call (a JSON string)."""
         if case_id not in self.cases:
             _fail(E_EXPECTED, "unknown case")
         c = self.cases[case_id]
@@ -503,6 +509,8 @@ class SoukbaseDeliveryCourt(gl.contract.Contract):
             label = out["verdict"] if out["verdict"] in (AS_LISTED, NOT_AS_LISTED) else "INCONCLUSIVE"
             key = handle + "|" + label
             self.tally[key] = int(self.tally.get(key, 0)) + 1
+        return json.dumps({"case_id": case_id, "verdict": c.verdict, "code": c.code,
+                           "seller": c.seller, "facts": out["facts"]}, sort_keys=True)
 
     # ------------------------------------------------------------------- views
 

@@ -61,8 +61,9 @@ To route it from the master skill, add one row under layer 6 of `internet-court-
 
 ```
 contracts/soukbase_delivery_court.py   the Intelligent Contract (GenVM v0.4, py-genlayer:kzybg...)
-tests/                                 52 direct-mode tests (mocked web and model)
+tests/                                 54 direct-mode tests (mocked web and model)
 scripts/demo.mjs, demo.test.mjs        CLI that files a case and follows it to FINALIZED (genlayer-js 2.0.0)
+scripts/live-studionet.mjs             deploys on Studio with a throwaway account and runs both demo cases
 web/index.html, web/court.js           static page: paste a filing, connect a wallet, watch the lifecycle
 skill/soukbase-delivery-court/         the Internet Court connector skill
 demo/make_fixtures.py, demo/fixtures/  two reproducible demo files with their SHA-256
@@ -75,7 +76,7 @@ Tests (Python 3.12 or newer):
 ```bash
 python3.12 -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
-python -m pytest tests -q            # 52 tests, direct mode, no network needed after the first SDK download
+python -m pytest tests -q            # 54 tests, direct mode, no network needed after the first SDK download
 genvm-lint lint contracts/soukbase_delivery_court.py
 ```
 
@@ -109,7 +110,7 @@ node scripts/demo.mjs --slug <slug> --order <order_id> --tx <payment_tx> \
   --claim "This is a CSV tool, not a webhook verifier."
 ```
 
-The script quotes fees with `estimateTransactionFeesForWrite`, passes them as `fees`, waits for a decision, prints the provisional verdict, then waits for FINALIZED and prints the verdict, the observed facts, the seller record and explorer links. `--no-finalize` stops at the decision.
+The script quotes fees (simulation first, then the network default estimate, then the SDK default), passes them as `fees`, waits for a decision, prints the provisional verdict, then waits for FINALIZED and prints the verdict, the observed facts and explorer links. `--no-finalize` stops at the decision. It needs no state read: `file_case` returns the case id and `rule` returns the verdict record as a JSON string, and the script reads both from the transaction receipts. Where reads work (Studio) it also prints the model commentary and the seller record.
 
 Browser: serve `web/` with any static server (`python3 -m http.server -d web`) and open it with the network and contract address in the query string. It uses genlayer-js 2.0.0 from esm.sh and a wallet.
 
@@ -122,6 +123,42 @@ Browser: serve `web/` with any static server (`python3 -m http.server -d web`) a
 
 The listing promises 29,111 bytes. Both files are rebuilt byte for byte by `python3 demo/make_fixtures.py`. They are stand-ins: the real paid copy carries the buyer's order number and wallet and its licence forbids public redistribution. Host the two files at the URLs you give the script; the court fetches them itself.
 
+## Live runs
+
+### GenLayer Studio (studionet), 2026-12-08
+
+Run by `node scripts/live-studionet.mjs`. The filer is a throwaway account created in the script and discarded; no key of ours was used. Studio is gasless. Fixtures were fetched by the validators from raw.githubusercontent.com at commit `6f5ebd2`.
+
+- Court contract: `0x7267E047ec843503dD6e3B290e8F43da7E630D98` (trusted hosts `files.soukbase.com,raw.githubusercontent.com`)
+- Deploy tx: [`0xc2f8070c569e2eed228497ba75c26a8dc382fd4a8e51716200b023bc608b8513`](https://genlayer-explorer.vercel.app/tx/0xc2f8070c569e2eed228497ba75c26a8dc382fd4a8e51716200b023bc608b8513)
+- Filer (throwaway): `0x559fC6f4c415203BF086b22E65b92c3F297D6eFd`
+
+| File | Expected | Verdict | Case | file_case tx | rule tx |
+|---|---|---|---|---|---|
+| wrong | NOT_AS_LISTED | **NOT_AS_LISTED** (LLM_PURPOSE_MISMATCH) | 1 | [`0xb018b3bc1f...`](https://genlayer-explorer.vercel.app/tx/0xb018b3bc1fcc26d7b3240d777984dc697a17f49ae4a3408eff69271fb61f7144) | [`0x9b74347616...`](https://genlayer-explorer.vercel.app/tx/0x9b743476161ed52c5efed3a7b276c89ea64c06a0fc953e4371537bb83d64200b) |
+| correct | AS_LISTED | **AS_LISTED** (LLM_AS_LISTED) | 2 | [`0xe4517d01f8...`](https://genlayer-explorer.vercel.app/tx/0xe4517d01f8c95eacda927aa023766b79b2c45efabc2c70139d89a80f295985b2) | [`0x4cb5254fec...`](https://genlayer-explorer.vercel.app/tx/0x4cb5254fecd2c88c217b0cd9bb88aa87d64f1a155811ecf2f1600a72186763c1) |
+
+Seller record after both rulings, read from the contract: `{"as_listed": 1, "handle": "webhook-verifier-lab", "inconclusive": 0, "not_as_listed": 1}`. The full record (observed facts and the model's reasons for each case) is in `demo/live-runs.json`.
+
+Both rulings were taken at the decided (ACCEPTED) stage. The run did not wait for FINALIZED, so the appeal window was still open when it was recorded. Run `scripts/demo.mjs` without `--no-finalize` to wait for it.
+
+What the first live run taught us, both fixed here:
+
+- The model first judged the correct stand-in `NOT_AS_LISTED`, because the listing's long free-text description lists features (29 tests, file store, Fetch adapter) that a small stand-in cannot have. The court now judges against the structured promise fields only (purpose, category, works_with, requirements, do_not_use_for, formats, licence, size), not the description.
+- A ruling can take longer than the SDK's default wait. One run timed out at "decided" while the network was still working; the scripts now wait up to 10 minutes per transaction.
+
+### GenLayer Bradbury testnet
+
+A court was deployed on Bradbury at `0x36b23468c7ED56Ad767cFF2f1FFf2547787257F2` (trusted hosts `files.soukbase.com,raw.githubusercontent.com`) from the first commit. That contract predates the receipt return values described below and must be redeployed before the scripts here can run against it. No case has been ruled on Bradbury yet.
+
+What does and does not work on Bradbury, as measured by the dispatcher on 2026-12-08:
+
+- The Bradbury RPC has no `gen_call` (error -32601). So `readContract` fails there, and so does `estimateTransactionFeesForWrite`, which simulates the write.
+- The `genlayer` CLI cannot file a case: it turns an unquoted `0x...` argument into a number and keeps the quote characters of a quoted one, so the transaction hash and the SHA-256 fail the contract's format checks. Use `scripts/demo.mjs` (genlayer-js).
+- The scripts therefore take fees from the network default estimate when simulation is unavailable, take the case id from the `file_case` receipt, and take the verdict from the `rule` receipt.
+- What still cannot be shown on Bradbury without `gen_call`: the stored model commentary (`commentary_unverified`) and the seller record. The verdict, code and every observed fact are in the `rule` return value. For the commentary, open the transaction in the Bradbury explorer.
+- Whether a Bradbury receipt carries the return value in the same place as Studio (`consensus_data.leader_receipt[0].result.payload`) has not been checked live. If it does not, `scripts/demo.mjs` fails with "rule returned no verdict in its receipt" rather than guessing.
+
 ## Limits
 
 - Testnet. A verdict moves no money and has no legal force. It is evidence and reputation.
@@ -131,13 +168,15 @@ The listing promises 29,111 bytes. Both files are rebuilt byte for byte by `pyth
 - File text is passed to a model. It is framed as untrusted and the label comes from fixed checks, but a model can still be misled by hostile text.
 - Listings can be edited. The court judges against the listing at ruling time and records `listing_edited_after_order`.
 - Coverage is zip and text files up to 4 MiB. Other binary formats become `UNDETERMINED`.
-- The tests run in direct mode. Direct mode runs the leader and lets the test call the validator function by hand; it does not run a multi-validator network. Nothing here has run on a live network yet.
+- The tests run in direct mode. Direct mode runs the leader and lets the test call the validator function by hand; it does not run a multi-validator network. The full flow has run on Studio (see Live runs), not yet on Bradbury.
 - `genvm-lint check` cannot finish its semantic pass: genvm-linter 0.11.0 cannot load the v0.4 runner. The AST lint passes.
 - The `file_case` signature has one more argument than the first sketch, `order_id`, because the public receipt is what proves a purchase.
 
 ## Decisions
 
 - **Receipt first.** Without a paid receipt for this listing and this transaction there is no case. This is what keeps the court from being a free reputation weapon, and it uses live Soukbase data.
+- **The promise is the structured fields, not the description.** The long description is prose that a fixed rubric would hold the file to feature by feature; a live run showed it flipping an honest stand-in to NOT_AS_LISTED.
+- **Write methods return their result.** `file_case` returns the case id and `rule` returns the verdict as a JSON string, so a client on an RPC without `gen_call` can read both from the receipt.
 - **Label from checks, not from prose.** Validators compare a derived label. Small differences in model wording cannot split consensus.
 - **Facts, not commentary, are agreed.** Commentary is stored and labelled advisory.
 - **Size tolerance of 10 percent and 4096 bytes.** A personalised copy can differ slightly from the listing. Beyond the band the size check decides alone and the model is skipped.
