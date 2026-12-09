@@ -1,9 +1,10 @@
+import { format } from "node:util";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseCli } from "./demo.mjs";
+import { parseCli, printVerdict } from "./demo.mjs";
 import { readFileSync } from "node:fs";
-import { abi } from "genlayer-js";
-import { fileAndRule, decodeNdOut, caseIdFromQueue, assertRegistered, rulingFromChain, readRule } from "../web/court.js";
+import { abi, simplifyTransactionReceipt } from "genlayer-js";
+import { fileAndRule, decodeNdOut, caseIdFromQueue, assertRegistered, rulingFromChain, readRule, toPlain, numberFilings } from "../web/court.js";
 
 const ENV = { COURT_ADDRESS: "0x" + "ab".repeat(20), GENLAYER_PRIVATE_KEY: "0x" + "11".repeat(32), COURT_FROM_BLOCK: "100" };
 const ARGS = ["--slug", "s", "--order", "ord_12345678", "--tx", "0x" + "cd".repeat(32), "--url", "https://h.example.org/f.zip",
@@ -123,7 +124,7 @@ test("assertRegistered sends isGhostContract(court) to the consensus address", a
 
 const hexOf = (u8) => "0x" + [...u8].map((b) => b.toString(16).padStart(2, "0")).join("");
 const EMPTY = "0x0e076e645f6f75747305"; // measured: the deploy's eqBlocksOutputs on Bradbury, 2026-12-08
-const REC = { verdict: "NOT_AS_LISTED", code: "LLM_PURPOSE_MISMATCH", seller: "s", facts: { artifact_sha256: "e".repeat(64) }, commentary: { reasons: ["r"] } };
+const REC = { verdict: "NOT_AS_LISTED", code: "LLM_PURPOSE_MISMATCH", facts: { artifact_sha256: "e".repeat(64) }, commentary: { reasons: ["r"] } };
 const ndOut = (rec, first = 0) => { const body = abi.calldata.encode(rec); const o = new Uint8Array(body.length + 1); o[0] = first; o.set(body, 1); return o; };
 const eqOut = (rec, first) => hexOf(abi.calldata.encode({ nd_outs: [ndOut(rec, first)] }));
 
@@ -159,7 +160,7 @@ test("queue: ours FINISHED_WITH_ERROR is an error", () => {
 
 const RULE = (o) => mk("r1", "rule", ["1"], { eqBlocksOutputs: eqOut(REC), ...o });
 test("rulingFromChain checks the tx and the file binding", () => {
-  assert.deepEqual(rulingFromChain(RULE(), { court: COURT, caseId: "1", fileSha: "e".repeat(64) }), { ruling: REC, bindingConfirmed: true });
+  assert.deepEqual(rulingFromChain(RULE(), { court: COURT, caseId: "1", fileSha: "e".repeat(64) }), { ruling: { case_id: "1", ...REC, seller: "" }, bindingConfirmed: true });
   assert.throws(() => rulingFromChain(RULE(), { court: COURT, caseId: "1", fileSha: "f".repeat(64) }), /facts name file/);
   assert.throws(() => rulingFromChain(RULE(), { court: COURT, caseId: "2", fileSha: "e".repeat(64) }), /not rule\(2\)/);
   assert.throws(() => rulingFromChain(RULE({ statusName: "PROPOSING" }), { court: COURT, caseId: "1", fileSha: "e".repeat(64) }), /not ACCEPTED/);
@@ -232,4 +233,88 @@ test("parseCli: --file-tx / --rule-tx need COURT_FROM_BLOCK; bradbury needs it; 
   assert.throws(() => parseCli(ARGS, noBlock), /COURT_FROM_BLOCK is required on bradbury/);
   assert.equal(parseCli(["--rule-tx", "0x" + "ab".repeat(32)], { COURT_ADDRESS: ENV.COURT_ADDRESS, COURT_FROM_BLOCK: "5" }).ruleTx, "0x" + "ab".repeat(32));
   assert.throws(() => parseCli([...ARGS, "--case", "1"], ENV));
+});
+
+// ---------- T-SDC-02: real wait shape, seller, integers, measured data ----------
+
+// Fake waits return what the SDK returns by default: the simplified receipt (status_name, no calldata).
+function realShapeClient(queue, ruleTx) {
+  const c = chainClient({ queue, ruleTx });
+  const byId = { ...Object.fromEntries(queue.map((t) => [t.txId, t])), [ruleTx.txId]: ruleTx };
+  c.waitForDecision = async ({ hash }) => simplifyTransactionReceipt(byId[hash] ?? F("0x" + "00".repeat(32)));
+  c.waitForFinalization = async ({ hash }) => simplifyTransactionReceipt(byId[hash]);
+  return c;
+}
+const realQueue = () => [DEPLOY, F("ours"), mk("r1", "rule", ["1"], { eqBlocksOutputs: eqOut(REC) })];
+
+test("real wait shape: run mode returns the verdict from a re-read, not from the simplified receipt", async () => {
+  const q = realQueue();
+  const { out } = await run(realShapeClient(q.slice(0, 2), q[2]), { fromBlock: "100", waitFinalized: false });
+  assert.equal(out.provisional.verdict, "NOT_AS_LISTED");
+  assert.equal(out.provisional.seller, "");
+});
+
+test("real wait shape: the finalization branch re-reads too", async () => {
+  const q = realQueue();
+  const { out } = await run(realShapeClient(q.slice(0, 2), q[2]), { fromBlock: "100", waitFinalized: true });
+  assert.equal(out.final.code, "LLM_PURPOSE_MISMATCH");
+});
+
+test("seller: ruling.seller is facts.seller_handle, empty when the handle is null", () => {
+  const args = { court: COURT, caseId: "1", fileSha: "e".repeat(64) };
+  const withHandle = { ...REC, facts: { artifact_sha256: "e".repeat(64), seller_handle: "acme" } };
+  assert.equal(rulingFromChain(RULE({ eqBlocksOutputs: eqOut(withHandle) }), args).ruling.seller, "acme");
+  const nul = { ...REC, facts: { artifact_sha256: "e".repeat(64), seller_handle: null } };
+  const r = rulingFromChain(RULE({ eqBlocksOutputs: eqOut(nul) }), args).ruling;
+  assert.equal(r.seller, "");
+  assert.equal(r.case_id, "1");
+});
+
+test("integers: calldata BigInts become numbers, or a string above 2^53", () => {
+  const facts = new Map([["http_status", 200n], ["bytes_served", 30255n], ["listed", 29111n], ["huge", 2n ** 60n]]); // calldata decodes to Maps
+  const o = JSON.parse(JSON.stringify(toPlain(facts)));
+  assert.deepEqual(o, { http_status: 200, bytes_served: 30255, listed: 29111, huge: (2n ** 60n).toString() });
+  assert.equal(typeof o.http_status, "number");
+});
+
+const revive = (x) => {
+  if (Array.isArray(x)) return x.map(revive);
+  if (x && typeof x === "object") {
+    if ("$bigint" in x) return BigInt(x.$bigint);
+    if ("$map" in x) return new Map(x.$map.map(([k, v]) => [revive(k), revive(v)]));
+    if ("$bytes" in x) return Uint8Array.from(Buffer.from(x.$bytes, "hex"));
+    return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, revive(v)]));
+  }
+  return x;
+};
+const DUMP = revive(JSON.parse(readFileSync(new URL("../demo/evidence/dump-five-txs-20261209T1348Z.json", import.meta.url), "utf8")));
+const FIX = JSON.parse(readFileSync(new URL("../demo/fixtures/fixtures.json", import.meta.url), "utf8"));
+const T = (k) => DUMP.txs[k].tx;
+const realQ = ["deploy", "file_case_1", "rule_1", "file_case_2", "rule_2"].map(T);
+
+test("measured data: the queue numbers the two filings 1 and 2", () => {
+  assert.deepEqual(numberFilings(realQ, DUMP.court).map((f) => [f.id, f.tx.txId]), [["1", T("file_case_1").txId], ["2", T("file_case_2").txId]]);
+});
+
+const sha = { 1: FIX.files.wrong.sha256, 2: FIX.files.correct.sha256 };
+const readReal = (n) => rulingFromChain(T("rule_" + n), { court: DUMP.court, caseId: String(n), fileSha: sha[n] });
+
+test("measured data: rule 1 is NOT_AS_LISTED / LLM_CATEGORY_MISMATCH, rule 2 AS_LISTED / LLM_AS_LISTED, bound to the fixture shas", () => {
+  const [a, b] = [readReal(1), readReal(2)];
+  assert.deepEqual([a.ruling.verdict, a.ruling.code], ["NOT_AS_LISTED", "LLM_CATEGORY_MISMATCH"]);
+  assert.deepEqual([b.ruling.verdict, b.ruling.code], ["AS_LISTED", "LLM_AS_LISTED"]);
+  assert.equal(a.ruling.facts.artifact_sha256, FIX.files.wrong.sha256);
+  assert.equal(b.ruling.facts.artifact_sha256, FIX.files.correct.sha256);
+  assert.ok(a.bindingConfirmed && b.bindingConfirmed);
+  for (const r of [a, b]) assert.doesNotThrow(() => JSON.stringify(r.ruling.facts)); // calldata integers arrive as BigInt
+});
+
+test("printed output: both real rulings print without 'undefined' and without throwing", () => {
+  const lines = [];
+  const log = console.log; console.log = (...a) => lines.push(format(...a));
+  try { for (const n of [1, 2]) printVerdict(readReal(n).ruling, false); } finally { console.log = log; }
+  const text = lines.join("\n");
+  assert.ok(!text.includes("undefined"), text);
+  assert.match(text, /VERDICT NOT_AS_LISTED/);
+  assert.match(text, /VERDICT AS_LISTED/);
 });

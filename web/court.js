@@ -52,6 +52,7 @@ const mget = (m, k) => (m instanceof Map ? m.get(k) : m?.[k]);
 /** Calldata Maps and nested values as plain objects. */
 export function toPlain(v) {
   if (v instanceof Map) return Object.fromEntries([...v].map(([k, x]) => [k, toPlain(x)]));
+  if (typeof v === "bigint") return Number.isSafeInteger(Number(v)) ? Number(v) : v.toString();
   return Array.isArray(v) ? v.map(toPlain) : v;
 }
 
@@ -95,7 +96,8 @@ export function rulingFromChain(tx, { court, caseId, fileSha }) {
   if (!same(tx.recipient, court)) throw new Error(`rule tx recipient ${tx.recipient} is not the court ${court}`);
   const call = callOf(tx);
   if (call?.method !== "rule" || String(call.args[0]) !== String(caseId)) throw new Error(`tx is not rule(${caseId})`);
-  const ruling = decodeNdOut(tx.eqBlocksOutputs);
+  const out = decodeNdOut(tx.eqBlocksOutputs);
+  const ruling = { case_id: String(caseId), ...out, seller: out.facts?.seller_handle || "" };
   const bound = ruling.facts?.artifact_sha256;
   if (bound != null && !same(bound, fileSha)) throw new Error(`the ruling's facts name file ${bound}, the filing named ${fileSha}`);
   return { ruling, bindingConfirmed: bound != null };
@@ -151,7 +153,7 @@ export async function send(client, { account, address, functionName, args }, onS
   onStep({ step: "submitted", functionName, hash });
   const decided = await client.waitForDecision({ hash, retries: 200, interval: 3000 }); // LLM rulings can take minutes
   const ok = decided.txExecutionResultName === "FINISHED_WITH_RETURN";
-  onStep({ step: "decided", functionName, hash, ok, status: decided.statusName, result: decided.txExecutionResultName });
+  onStep({ step: "decided", functionName, hash, ok, status: decided.statusName ?? decided.status_name, result: decided.txExecutionResultName });
   if (!ok) throw new Error(`${functionName} did not finish: ${decided.txExecutionResultName ?? "unknown result"}`);
   return { hash, tx: decided, returned: returnValue(decided) };
 }
@@ -170,12 +172,12 @@ export async function tryReadCase(client, address, caseId) {
   } catch { return null; }
 }
 
-function resumeHint(fileHash, ruleHash) {
+function resumeHint(fileHash, ruleHash, fromBlock) {
   const h = [];
   if (fileHash) h.push(`file_case tx ${fileHash}`);
   if (ruleHash) h.push(`rule tx ${ruleHash}`);
   if (!h.length) return "";
-  return ` [${h.join(", ")}. Resume: COURT_FROM_BLOCK=<block> node scripts/demo.mjs --file-tx ${fileHash}${ruleHash ? " (read-only: --rule-tx " + ruleHash + ")" : ""}]`;
+  return ` [${h.join(", ")}. Resume: COURT_FROM_BLOCK=${fromBlock ?? "<block>"} node scripts/demo.mjs --file-tx ${fileHash}${ruleHash ? " (read-only: --rule-tx " + ruleHash + ")" : ""}]`;
 }
 
 /** Fields of a file_case tx's calldata as a filing. */
@@ -231,8 +233,9 @@ export async function fileAndRule(client, { account, address, filing, chain, fro
     onStep({ step: "case-filed", caseId, caseIdSource });
 
     let bindingConfirmed = true;
-    const fromChain = (tx) => { const r = rulingFromChain(tx, { court: address, caseId, fileSha: filing.sha256 }); bindingConfirmed = r.bindingConfirmed; return r.ruling; };
-    const rulingOf = (tx) => rulingFrom(tx) ?? fromChain(tx);
+    // A wait result is a signal and the Studio receipt; without a return value the tx is re-read in full.
+    const fromChain = async (hash) => { const r = rulingFromChain(await client.getTransaction({ hash }), { court: address, caseId, fileSha: filing.sha256 }); bindingConfirmed = r.bindingConfirmed; return r.ruling; };
+    const rulingOf = async (tx, hash) => rulingFrom(tx) ?? fromChain(hash);
 
     // Resume: a successful rule(caseId) already in the queue is read, not re-sent.
     const done = queue?.find((t) => callOf(t)?.method === "rule" && String(callOf(t).args[0]) === caseId && GOOD.has(t.statusName) && t.txExecutionResultName === "FINISHED_WITH_RETURN" && same(t.recipient, address));
@@ -242,7 +245,7 @@ export async function fileAndRule(client, { account, address, filing, chain, fro
       const r = await send(client, { account, address, functionName: "rule", args: [caseId] }, onStep);
       ruleTx = r.tx; ruleHash = r.hash;
     }
-    const provisional = rulingOf(ruleTx);
+    const provisional = await rulingOf(ruleTx, ruleHash);
     if (!provisional) throw new Error("rule returned no verdict");
     onStep({ step: "provisional-verdict", caseId, verdict: provisional.verdict, code: provisional.code, ruling: provisional });
 
@@ -250,7 +253,7 @@ export async function fileAndRule(client, { account, address, filing, chain, fro
     if (waitFinalized) {
       onStep({ step: "waiting-finalization", hash: ruleHash });
       const fin = await client.waitForFinalization({ hash: ruleHash, retries: 600, interval: 5000 });
-      final = rulingOf(fin) ?? provisional;
+      final = (await rulingOf(fin, ruleHash)) ?? provisional;
       onStep({ step: "finalized", caseId, verdict: final.verdict, code: final.code, ruling: final });
     }
     const storedCase = await tryReadCase(readClient ?? client, address, caseId);
@@ -258,7 +261,7 @@ export async function fileAndRule(client, { account, address, filing, chain, fro
     onStep({ step: storedCase ? "read-case" : "read-unavailable", caseId });
     return { fileHash, ruleHash, caseId, caseIdSource, provisional, final, storedCase, bindingConfirmed };
   } catch (e) {
-    if (fileHash) e.message += resumeHint(fileHash, ruleHash);
+    if (fileHash) e.message += resumeHint(fileHash, ruleHash, fromBlock);
     throw e;
   }
 }

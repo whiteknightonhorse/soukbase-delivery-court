@@ -88,6 +88,10 @@ async function main() {
     console.log(`case ${r.caseId} (id derived from the chain queue), rule tx ${r.status}`);
     printVerdict(r.ruling, r.status === "FINALIZED");
     if (!r.bindingConfirmed) console.log("binding not confirmed by facts (the court stopped before fetching the file)");
+    try {
+      const l = await client.advanced.getTransactionLifecycle({ hash: cfg.ruleTx });
+      console.log(`lifecycle: stored ${l.storedStatus}, projected ${l.projectedStatus}, resolution action ${l.resolutionAction}`);
+    } catch (e) { console.log("lifecycle read failed:", String(e.message ?? e).slice(0, 200)); }
     return;
   }
 
@@ -102,7 +106,7 @@ async function main() {
   if (!out.bindingConfirmed) console.log("binding not confirmed by facts (the court stopped before fetching the file)");
   if (out.storedCase) {
     console.log("model commentary (not agreed by validators)", JSON.stringify(out.storedCase.commentary_unverified));
-    try {
+    if (c.seller) try {
       const rec = await (readClient ?? client).readContract({ address: cfg.address, functionName: "seller_record", args: [c.seller], jsonSafeReturn: true });
       console.log("seller record", JSON.stringify(rec));
     } catch { /* optional */ }
@@ -113,10 +117,10 @@ async function main() {
   console.log(`re-read later (read-only): COURT_FROM_BLOCK=${cfg.fromBlock ?? "<n>"} COURT_ADDRESS=${cfg.address} node scripts/demo.mjs --rule-tx ${out.ruleHash}`);
 }
 
-function printVerdict(c, finalized) {
+export function printVerdict(c, finalized) {
   console.log("\nVERDICT", c.verdict, "(" + c.code + ")", finalized ? "[finalized]" : "[decided, not yet finalized]");
   console.log(VERDICT_TEXT[c.verdict] ?? "");
-  console.log("seller", c.seller);
+  console.log("seller", c.seller || "seller not established");
   console.log("observed facts", JSON.stringify(c.facts));
 }
 
