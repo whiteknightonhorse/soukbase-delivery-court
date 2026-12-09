@@ -160,7 +160,33 @@ What the first live run taught us, both fixed here:
 
 A court was deployed on Bradbury at `0x36b23468c7ED56Ad767cFF2f1FFf2547787257F2` (trusted hosts `files.soukbase.com,raw.githubusercontent.com`) from the first commit. It belongs to an older consensus deployment (see below) and cannot be used with the scripts here.
 
-A second court was deployed on 2026-12-08 at `0x0C65260D1D9FBB1a64420575CC7732485947E5Ed` (same trusted hosts) with the same contract file (sha256 `02b2d0856b55177623e16c4887e4cbff68691c8659ac665726821e6491aaa7ae`). Deploy tx `0x0b862f967dee978e9154d67a9cf1402bc5cadfd6f40ceaeb5356ac2c8f889f73` is FINALIZED, MAJORITY_AGREE, FINISHED_WITH_RETURN, and its decoded code hash matches. No case has been ruled on Bradbury yet: this section describes what the scripts do and what was measured, not a live run.
+A second court was deployed on 2026-12-08 at `0x0C65260D1D9FBB1a64420575CC7732485947E5Ed` (same trusted hosts) with the same contract file (sha256 `02b2d0856b55177623e16c4887e4cbff68691c8659ac665726821e6491aaa7ae`). Deploy tx `0x0b862f967dee978e9154d67a9cf1402bc5cadfd6f40ceaeb5356ac2c8f889f73` is FINALIZED, MAJORITY_AGREE, FINISHED_WITH_RETURN, and its decoded code hash matches.
+
+#### Live runs on Bradbury, 2026-12-09 (read at ACCEPTED)
+
+Run with `node scripts/demo.mjs`, filer `0x2c111FCD3082083C9B287DD9DA5995f190968Ef9`, court `0x0C65260D1D9FBB1a64420575CC7732485947E5Ed`. Both rulings were read at the decided (ACCEPTED) stage. The tables below name that stage and the read time. They were not waited to FINALIZED.
+
+| File | Expected | Verdict | Case | file_case tx | rule tx |
+|---|---|---|---|---|---|
+| wrong | NOT_AS_LISTED | **NOT_AS_LISTED** (LLM_CATEGORY_MISMATCH) | 1 | `0x604234d7f09c3e48ac7e29c07f907c5b46e6a2990d269223d1712129f8152a69` | `0x238f79d83d88fe71e52aaf35186db0a1f086f0a9e99910d654b54254fabb6a93` |
+| correct | AS_LISTED | **AS_LISTED** (LLM_AS_LISTED) | 2 | `0x9c9e80693c1fb49eb6e52409c523a6dcc4fee435168dbfbf53d6025c67163a7e` | `0xebd00a398780d9bf05c172f03f65544461358c12fbbb5f8900034d53084bee86` |
+
+How these were obtained:
+
+- The four writes were sent by commit `88c6bfb` on 2026-12-09 between 13:33Z and 13:36Z. That run exited 1 after the decision, because of a defect in the script that was fixed in T-SDC-02 (commit `ca5c77f`).
+- The verdicts were read afterwards, read-only, with `ca5c77f`: `--rule-tx` at 13:51Z, and `--file-tx --no-finalize` at 13:52Z. The second read found the existing rulings and sent nothing. The filer balance was 14969472039331912239 wei before and after.
+- The table comes from the output of the fixed script only. Logs: `demo/evidence/live-reads-20261209T1351Z.log` and `demo/evidence/live-filetx-20261209T1352Z.log`. The transaction dump read at block 921714 is `demo/evidence/dump-five-txs-20261209T1348Z.json`.
+
+What was recorded:
+
+- Both file_case and both rule transactions: status ACCEPTED, result MAJORITY_AGREE, FINISHED_WITH_RETURN. Lifecycle: stored Accepted, projected Accepted, resolution action NoOp.
+- Votes in the dump: the case 1 rule tx has 3 of 5 validators FINISHED_WITH_RETURN and 2 NONDET_DISAGREE. The case 2 rule tx has 5 of 5 FINISHED_WITH_RETURN.
+- The wrong file got LLM_CATEGORY_MISMATCH here and LLM_PURPOSE_MISMATCH on Studio. The verdict is the same, NOT_AS_LISTED.
+- Fee: 4000000000010352 wei per write (network default estimate), 16000000000041408 wei for the four writes.
+- Seller record read from the contract: `{"as_listed":1,"handle":"webhook-verifier-lab","inconclusive":0,"not_as_listed":1}`.
+- The deploy tx is FINALIZED (dump 13:48Z, block 921714).
+
+Transaction ids are plain text: no explorer link for Bradbury transactions has been confirmed. FINALIZED will be added later as one dated line replacing the stage sentence.
 
 Measured by the dispatcher on 2026-12-08:
 
@@ -173,7 +199,7 @@ Measured by the dispatcher on 2026-12-08:
 
 - **Verdict.** `getTransaction` on the `rule` tx (eth_call only). The script requires ACCEPTED or FINALIZED, AGREE or MAJORITY_AGREE, FINISHED_WITH_RETURN, recipient = court, and call `rule(<case id>)`. It decodes `eqBlocksOutputs` (a calldata map `{nd_outs: [bytes]}`; one element, first byte `00` = return, the rest is the leader's `{verdict, code, facts, commentary}`) and requires `facts.artifact_sha256` to equal the filed sha (null prints "binding not confirmed by facts"). This is the leader's output that validators voted to agree with on verdict, code and facts; the stored record equals it by the deployed code but is not read back, and the commentary is not agreed.
 - **Case id.** `file_case` is deterministic, so its return value is nowhere in the stored transaction. The id is derived: `eth_getLogs` for `NewTransaction` with `recipient` = court from `COURT_FROM_BLOCK` in 10 000-block chunks, every transaction fetched in log order, an undecided earlier transaction is a "queue not settled" error, and the id is the number of successful `file_case` transactions up to and including ours. It is reported as `derived-from-chain-queue`.
-- Not measured yet: a non-empty `eqBlocksOutputs` produced by a real `rule` on the new set (the decoder is tested on the measured empty value and on a sample built with the SDK's calldata encoder, whose shape matches the saved non-empty receipts: a map with one 220-byte element starting with `00`).
+- Measured on 2026-12-09: the decoder read the non-empty `eqBlocksOutputs` of two real `rule` transactions on the new set (see Live runs on Bradbury). The decoder is also tested on the empty value and on a sample built with the SDK's calldata encoder.
 
 ## Limits
 
@@ -184,7 +210,7 @@ Measured by the dispatcher on 2026-12-08:
 - File text is passed to a model. It is framed as untrusted and the label comes from fixed checks, but a model can still be misled by hostile text.
 - Listings can be edited. The court judges against the listing at ruling time and records `listing_edited_after_order`.
 - Coverage is zip and text files up to 4 MiB. Other binary formats become `UNDETERMINED`.
-- The tests run in direct mode. Direct mode runs the leader and lets the test call the validator function by hand; it does not run a multi-validator network. The full flow has run on Studio (see Live runs), not yet on Bradbury.
+- The tests run in direct mode. Direct mode runs the leader and lets the test call the validator function by hand; it does not run a multi-validator network. The full flow has run on Studio and on Bradbury (see Live runs; Bradbury is read at ACCEPTED, not yet FINALIZED).
 - `genvm-lint check` cannot finish its semantic pass: genvm-linter 0.11.0 cannot load the v0.4 runner. The AST lint passes.
 - The `file_case` signature has one more argument than the first sketch, `order_id`, because the public receipt is what proves a purchase.
 

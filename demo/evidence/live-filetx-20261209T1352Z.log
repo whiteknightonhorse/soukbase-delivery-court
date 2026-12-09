@@ -1,0 +1,43 @@
+read_at 2026-12-09T13:52:26Z code=ca5c77f GENLAYER_READ_RPC set
+filer balance before: 14969472039331912239
+=== --file-tx 0x604234d7f09c3e48ac7e29c07f907c5b46e6a2990d269223d1712129f8152a69 --no-finalize
+network bradbury, court 0x0C65260D1D9FBB1a64420575CC7732485947E5Ed, filer 0x2c111FCD3082083C9B287DD9DA5995f190968Ef9
+13:52:28  registered
+13:52:38  case-filed case 1
+13:52:38  ruling-found 0x238f79d83d88fe71e52aaf35186db0a1f086f0a9e99910d654b54254fabb6a93
+13:52:40  provisional-verdict case 1 -> NOT_AS_LISTED LLM_CATEGORY_MISMATCH
+13:52:41  read-case case 1
+
+VERDICT NOT_AS_LISTED (LLM_CATEGORY_MISMATCH) [decided, not yet finalized]
+The file does not match the listing.
+seller webhook-verifier-lab
+observed facts {"artifact_bytes":30255,"artifact_sha256":"681cd4ada826ca32d668bb234ba1c4255045ffcc3a5969a02032548c250dcf2c","artifact_status":200,"evidence_hash":"0b0769806af00bd0683e7f3f9c986f47a2cd063378062b4b428d0366727d3d02","listing_edited_after_order":true,"listing_size_bytes":29111,"listing_status":200,"listing_updated_at":"2026-12-07T13:45:27.125Z","order_state":"paid","order_status":200,"promise_hash":"2080e49c9f41a397e55091bdf6403b2668e381b6bc32bb6ec388597997a05bde","seller_handle":"webhook-verifier-lab","size_check":"within_tolerance"}
+case id 1 (source: derived-from-chain-queue)
+model commentary (not agreed by validators) {"checks":{"category_matches":false,"evidence_sufficient":true,"purpose_matches":false,"violates_do_not_use_for":false,"works_with_consistent":false},"reasons":["Delivered file is a Python CSV deduplication tool, not a TypeScript webhook verifier","README explicitly says it has nothing to do with webhooks","Requirements/works_with for Node 20+ and APIbase Integrator webhooks are contradicted"]}
+seller record {"as_listed":1,"handle":"webhook-verifier-lab","inconclusive":0,"not_as_listed":1}
+file_case tx 0x604234d7f09c3e48ac7e29c07f907c5b46e6a2990d269223d1712129f8152a69
+rule tx      0x238f79d83d88fe71e52aaf35186db0a1f086f0a9e99910d654b54254fabb6a93
+re-read later (read-only): COURT_FROM_BLOCK=904273 COURT_ADDRESS=0x0C65260D1D9FBB1a64420575CC7732485947E5Ed node scripts/demo.mjs --rule-tx 0x238f79d83d88fe71e52aaf35186db0a1f086f0a9e99910d654b54254fabb6a93
+rc=0
+=== --file-tx 0x9c9e80693c1fb49eb6e52409c523a6dcc4fee435168dbfbf53d6025c67163a7e --no-finalize
+network bradbury, court 0x0C65260D1D9FBB1a64420575CC7732485947E5Ed, filer 0x2c111FCD3082083C9B287DD9DA5995f190968Ef9
+13:52:43  registered
+13:52:54  case-filed case 2
+13:52:54  ruling-found 0xebd00a398780d9bf05c172f03f65544461358c12fbbb5f8900034d53084bee86
+13:52:56  provisional-verdict case 2 -> AS_LISTED LLM_AS_LISTED
+13:52:58  read-case case 2
+
+VERDICT AS_LISTED (LLM_AS_LISTED) [decided, not yet finalized]
+The file matches the listing.
+seller webhook-verifier-lab
+observed facts {"artifact_bytes":28915,"artifact_sha256":"1ca3223dca67612eeb2950ca598983ce3cce71521a8162d62ca7e37df5e5002f","artifact_status":200,"evidence_hash":"25e9720385f76ae3dc8e68942bc57c806d82eead6f61a4a5890b8ea86a1b633b","listing_edited_after_order":true,"listing_size_bytes":29111,"listing_status":200,"listing_updated_at":"2026-12-07T13:45:27.125Z","order_state":"paid","order_status":200,"promise_hash":"2080e49c9f41a397e55091bdf6403b2668e381b6bc32bb6ec388597997a05bde","seller_handle":"webhook-verifier-lab","size_check":"within_tolerance"}
+case id 2 (source: derived-from-chain-queue)
+model commentary (not agreed by validators) {"checks":{"category_matches":true,"evidence_sufficient":true,"purpose_matches":true,"violates_do_not_use_for":false,"works_with_consistent":true},"reasons":["ZIP archive contains a TypeScript webhook-verifier library","README and src files match signature verification for APIbase Integrator webhooks","No contradiction with Node 20+, TypeScript 5.4 dev use, or listed platform support"]}
+seller record {"as_listed":1,"handle":"webhook-verifier-lab","inconclusive":0,"not_as_listed":1}
+file_case tx 0x9c9e80693c1fb49eb6e52409c523a6dcc4fee435168dbfbf53d6025c67163a7e
+rule tx      0xebd00a398780d9bf05c172f03f65544461358c12fbbb5f8900034d53084bee86
+re-read later (read-only): COURT_FROM_BLOCK=904273 COURT_ADDRESS=0x0C65260D1D9FBB1a64420575CC7732485947E5Ed node scripts/demo.mjs --rule-tx 0xebd00a398780d9bf05c172f03f65544461358c12fbbb5f8900034d53084bee86
+rc=0
+filer balance after: 14969472039331912239
+end 2026-12-09T13:52:59Z
+key-leak-check matches: 0
