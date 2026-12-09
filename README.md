@@ -119,7 +119,7 @@ COURT_FROM_BLOCK=904273 COURT_ADDRESS=0x... GENLAYER_PRIVATE_KEY=0x... node scri
 COURT_FROM_BLOCK=904273 COURT_ADDRESS=0x... node scripts/demo.mjs --rule-tx <rule tx id>     # read-only, needs no key
 ```
 
-`--file-tx` reads the filing from the transaction calldata and never sends `file_case`. If the court queue already holds a successful `rule` for that case it reads that transaction, otherwise it sends `rule`. Transaction links are printed only when `COURT_EXPLORER_TX` is set (a prefix such as `https://host/tx/`), which is done after a browser has shown the court address and the transaction id on that explorer.
+`--file-tx` reads the filing from the transaction calldata and never sends `file_case`. If the court queue already holds a successful `rule` for that case it reads that transaction, otherwise it sends `rule`. Transaction links are printed only when `COURT_EXPLORER_TX` is set (a prefix such as `https://host/tx/`, for Bradbury `COURT_EXPLORER_TX=https://scan.bradbury.genlayer.com/tx/`), which is done after a browser has shown the court address and the transaction id on that explorer.
 
 Browser: serve `web/` with any static server (`python3 -m http.server -d web`) and open it with the network and contract address in the query string. It uses genlayer-js 2.2.0 from esm.sh and a wallet. On Bradbury the page has no log reader, so it stops after `file_case` with an error that shows the transaction id and the `--file-tx` command; the page is measured on Studio only.
 
@@ -162,14 +162,14 @@ A court was deployed on Bradbury at `0x36b23468c7ED56Ad767cFF2f1FFf2547787257F2`
 
 A second court was deployed on 2026-12-08 at `0x0C65260D1D9FBB1a64420575CC7732485947E5Ed` (same trusted hosts) with the same contract file (sha256 `02b2d0856b55177623e16c4887e4cbff68691c8659ac665726821e6491aaa7ae`). Deploy tx `0x0b862f967dee978e9154d67a9cf1402bc5cadfd6f40ceaeb5356ac2c8f889f73` is FINALIZED, MAJORITY_AGREE, FINISHED_WITH_RETURN, and its decoded code hash matches.
 
-#### Live runs on Bradbury, 2026-12-09 (read at ACCEPTED)
+#### Live runs on Bradbury, 2026-12-09 (FINALIZED)
 
-Run with `node scripts/demo.mjs`, filer `0x2c111FCD3082083C9B287DD9DA5995f190968Ef9`, court `0x0C65260D1D9FBB1a64420575CC7732485947E5Ed`. Both rulings were read at the decided (ACCEPTED) stage. The tables below name that stage and the read time. They were not waited to FINALIZED.
+Run with `node scripts/demo.mjs`, filer `0x2c111FCD3082083C9B287DD9DA5995f190968Ef9`, court `0x0C65260D1D9FBB1a64420575CC7732485947E5Ed`. On 2026-12-09 at 14:30Z both rule transactions read FINALIZED with the fixed script (`--rule-tx`): lifecycle stored Finalized, projected Finalized, resolution action NoOp. Log: `demo/evidence/live-reads-20261209T1430Z.log`.
 
 | File | Expected | Verdict | Case | file_case tx | rule tx |
 |---|---|---|---|---|---|
-| wrong | NOT_AS_LISTED | **NOT_AS_LISTED** (LLM_CATEGORY_MISMATCH) | 1 | `0x604234d7f09c3e48ac7e29c07f907c5b46e6a2990d269223d1712129f8152a69` | `0x238f79d83d88fe71e52aaf35186db0a1f086f0a9e99910d654b54254fabb6a93` |
-| correct | AS_LISTED | **AS_LISTED** (LLM_AS_LISTED) | 2 | `0x9c9e80693c1fb49eb6e52409c523a6dcc4fee435168dbfbf53d6025c67163a7e` | `0xebd00a398780d9bf05c172f03f65544461358c12fbbb5f8900034d53084bee86` |
+| wrong | NOT_AS_LISTED | **NOT_AS_LISTED** (LLM_CATEGORY_MISMATCH) | 1 | [`0x604234d7f09c3e48ac7e29c07f907c5b46e6a2990d269223d1712129f8152a69`](https://scan.bradbury.genlayer.com/tx/0x604234d7f09c3e48ac7e29c07f907c5b46e6a2990d269223d1712129f8152a69) | [`0x238f79d83d88fe71e52aaf35186db0a1f086f0a9e99910d654b54254fabb6a93`](https://scan.bradbury.genlayer.com/tx/0x238f79d83d88fe71e52aaf35186db0a1f086f0a9e99910d654b54254fabb6a93) |
+| correct | AS_LISTED | **AS_LISTED** (LLM_AS_LISTED) | 2 | [`0x9c9e80693c1fb49eb6e52409c523a6dcc4fee435168dbfbf53d6025c67163a7e`](https://scan.bradbury.genlayer.com/tx/0x9c9e80693c1fb49eb6e52409c523a6dcc4fee435168dbfbf53d6025c67163a7e) | [`0xebd00a398780d9bf05c172f03f65544461358c12fbbb5f8900034d53084bee86`](https://scan.bradbury.genlayer.com/tx/0xebd00a398780d9bf05c172f03f65544461358c12fbbb5f8900034d53084bee86) |
 
 How these were obtained:
 
@@ -179,14 +179,14 @@ How these were obtained:
 
 What was recorded:
 
-- Both file_case and both rule transactions: status ACCEPTED, result MAJORITY_AGREE, FINISHED_WITH_RETURN. Lifecycle: stored Accepted, projected Accepted, resolution action NoOp.
+- Both file_case and both rule transactions: status ACCEPTED, result MAJORITY_AGREE, FINISHED_WITH_RETURN. At the first read (13:51Z) the lifecycle was stored Accepted, projected Accepted, resolution action NoOp.
 - Votes in the dump: the case 1 rule tx has 3 of 5 validators FINISHED_WITH_RETURN and 2 NONDET_DISAGREE. The case 2 rule tx has 5 of 5 FINISHED_WITH_RETURN.
 - The wrong file got LLM_CATEGORY_MISMATCH here and LLM_PURPOSE_MISMATCH on Studio. The verdict is the same, NOT_AS_LISTED.
 - Fee: 4000000000010352 wei per write (network default estimate), 16000000000041408 wei for the four writes.
 - Seller record read from the contract: `{"as_listed":1,"handle":"webhook-verifier-lab","inconclusive":0,"not_as_listed":1}`.
 - The deploy tx is FINALIZED (dump 13:48Z, block 921714).
 
-Transaction ids are plain text: no explorer link for Bradbury transactions has been confirmed. FINALIZED will be added later as one dated line replacing the stage sentence.
+Explorer: the pages were confirmed in a browser on 2026-12-09 14:31Z. The address page `https://scan.bradbury.genlayer.com/address/0x0C65260D1D9FBB1a64420575CC7732485947E5Ed` lists all five transactions (deploy, 2 file_case, 2 rule) as FINALIZED, fee 0,004 GEN each. The tx pages show "Finalized • Succeeded" for both rule transactions. Screenshots: `demo/evidence/bradbury-address-0x0C65-finalized-20261209T1431Z.jpg`, `demo/evidence/bradbury-rule1-0x238f79d8-finalized-20261209T1431Z.jpg`, `demo/evidence/bradbury-rule2-0xebd00a39-finalized-20261209T1431Z.jpg`.
 
 Measured by the dispatcher on 2026-12-08:
 
@@ -210,7 +210,7 @@ Measured by the dispatcher on 2026-12-08:
 - File text is passed to a model. It is framed as untrusted and the label comes from fixed checks, but a model can still be misled by hostile text.
 - Listings can be edited. The court judges against the listing at ruling time and records `listing_edited_after_order`.
 - Coverage is zip and text files up to 4 MiB. Other binary formats become `UNDETERMINED`.
-- The tests run in direct mode. Direct mode runs the leader and lets the test call the validator function by hand; it does not run a multi-validator network. The full flow has run on Studio and on Bradbury (see Live runs; Bradbury is read at ACCEPTED, not yet FINALIZED).
+- The tests run in direct mode. Direct mode runs the leader and lets the test call the validator function by hand; it does not run a multi-validator network. The full flow has run on Studio and on Bradbury (see Live runs; Bradbury rulings read FINALIZED on 2026-12-09).
 - `genvm-lint check` cannot finish its semantic pass: genvm-linter 0.11.0 cannot load the v0.4 runner. The AST lint passes.
 - The `file_case` signature has one more argument than the first sketch, `order_id`, because the public receipt is what proves a purchase.
 
