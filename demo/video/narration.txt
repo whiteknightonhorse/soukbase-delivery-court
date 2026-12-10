@@ -1,0 +1,8 @@
+s1|Soukbase Delivery Court. A court for x402 purchases.
+s2|An agent pays via x402 and gets the wrong file. Was it as listed?
+s3|The agent files two cases on the Bradbury testnet. One wrong file, one correct.
+s4|Validators re-fetch everything. Case one is not as listed, three of five. Case two is as listed, five of five.
+s5a|All five transactions are finalized.
+s5b|Case one ruling, succeeded.
+s5c|Case two ruling, succeeded.
+s6|Soukbase, Internet Court, x402, GenLayer. Testnet only.

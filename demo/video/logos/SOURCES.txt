@@ -1,0 +1,5 @@
+Downloaded 2026-12-09 from official sources (operator permission):
+tic-logo-red.svg/png: https://internetcourt.org/logos/tic-logo-red.svg
+x402_logo.svg/png: https://x402.org/wp-content/uploads/sites/10/2026/06/x402_logo.svg
+genlayer-github-avatar.png: https://github.com/genlayerlabs.png (GenLayer Labs official GitHub org; same mark as https://genlayer.com/apple-icon.png)
+PNGs rendered from the SVGs by macOS sips/qlmanage.

@@ -1,0 +1,3 @@
+URL: https://scan.bradbury.genlayer.com/address/0x0C65260D1D9FBB1a64420575CC7732485947E5Ed
+Taken: 2026-12-08T09:30Z, dispatcher, operator's Chrome
+Shows: CONTRACT page, Deployment Transaction ID 0x0b862f967dee978e9154d67a9cf1402bc5cadfd6f40ceaeb5356ac2c8f889f73, status FINALIZED, type CONTRACT_DEPLOYMENT, creator 0x2c111FCD3082083C9B287DD9DA5995f190968Ef9

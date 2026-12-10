@@ -4,6 +4,8 @@ A GenLayer Intelligent Contract that rules, in public, whether a digital good an
 
 Partner: **x402** (USDC on Base through the APIbase Integrator). Judge: **GenLayer**. Market: **Soukbase**.
 
+Demo video (44 s): https://www.youtube.com/watch?v=xZa7ZbLiZGg. Rebuild it with `bash demo/video/build.sh` (narration text in `demo/video/narration.txt`, synthetic voice).
+
 ## The problem
 
 An agent buys a file from a seller it has never met. Code can check the payment and the payee: Soukbase's trust call confirms the shop pays the wallet the seller signed for. Code cannot check whether the delivered file is what the listing said it was. Soukbase never holds the money, so there is no escrow to claw back and no refund button to press. What is missing is a neutral, public answer to one question, written where every later buyer can read it:
