@@ -45,11 +45,11 @@ The work in `rule` is not a lookup. Three things an ordinary contract or script 
 **What validators must agree on** (this is the equivalence rule, in `validate` and `agree`):
 
 - the verdict label and its code;
-- every observed fact used to build the stored record: order status and state, listing status, listing `updated_at`, a hash of the promise fields, seller handle, whether the listing was edited after the order, artifact status, byte count, SHA-256, the listing's `size.bytes`, the size check result, and a hash of the exact text shown to the model.
+- every observed fact used to build the stored record: order status and state, the seq of the delivery being judged, listing status, listing `updated_at`, a hash of the promise fields, seller handle, whether the listing was edited after the order, artifact status, byte count, SHA-256, the listing's `size.bytes`, the size check result, and a hash of the exact text shown to the model.
 
 **What they do not compare:** the model's wording (`commentary`). It is stored under `commentary_unverified` and labelled advisory. An earlier GenLayer contract of ours was sent back with "validators must verify the fetch state and every observation field used to build the persistent record". Every field that reaches storage as a fact is in the compared set; a test forges each of them one at a time and the validator rejects every forgery (`test_validator_rejects_any_forged_observation_field`).
 
-Cheap checks come first and never reach the model: unknown order, receipt for another listing, hash mismatch (`INVALID_EVIDENCE`), size far from the promise (`NOT_AS_LISTED`). The model runs only when the facts are consistent. Transient failures (5xx, 429, network) fail the transaction and record nothing; model failures never count as agreement, so the network rotates the leader.
+Cheap checks come first and never reach the model: unknown order, receipt for another listing or seller, an order that is not paid (`ORDER_NOT_PAID`: state other than `paid`, a test order, or `counted` false), a file whose SHA-256 is not in the receipt's `deliveries` (`FILE_NOT_OF_ORDER`), hash mismatch (all `INVALID_EVIDENCE`), size far from the promise (`NOT_AS_LISTED`). The model runs only when the facts are consistent. Transient failures (5xx, 429, network) fail the transaction and record nothing; model failures never count as agreement, so the network rotates the leader.
 
 ## How it plugs into Internet Court and x402
 
@@ -208,7 +208,7 @@ Measured by the dispatcher on 2026-12-08:
 - Testnet. A verdict moves no money and has no legal force. It is evidence and reputation.
 - No escrow and no refund. Soukbase holds no funds; a refund is the seller's own policy.
 - The court trusts the delivery URL's host only as far as `trusted_delivery_hosts` restricts it. With an open list, a person who is not the buyer could host a wrong file and file against a seller. On a public deployment restrict the list to the real delivery host.
-- A receipt shows an order was paid, not who filed. The filer's GenLayer account is not linked to the payer wallet.
+- A receipt shows an order was paid, not who filed. The filer's GenLayer account is not linked to the payer wallet. What is authenticated is the file, not the filer: the judged SHA-256 must be one of the copies Soukbase lists in `receipt.deliveries` for that order. Trust in the receipt is trust in soukbase.com.
 - File text is passed to a model. It is framed as untrusted and the label comes from fixed checks, but a model can still be misled by hostile text.
 - Listings can be edited. The court judges against the listing at ruling time and records `listing_edited_after_order`.
 - Coverage is zip and text files up to 4 MiB. Other binary formats become `UNDETERMINED`.
@@ -224,8 +224,9 @@ Measured by the dispatcher on 2026-12-08:
 - **Label from checks, not from prose.** Validators compare a derived label. Small differences in model wording cannot split consensus.
 - **Facts, not commentary, are agreed.** Commentary is stored and labelled advisory.
 - **Size tolerance of 10 percent and 4096 bytes.** A personalised copy can differ slightly from the listing. Beyond the band the size check decides alone and the model is skipped.
-- **One case per order and file.** A replacement delivery is a new case. The same file cannot be filed twice.
-- **UNDETERMINED and INVALID_EVIDENCE do not count against a seller.** They appear as `inconclusive`. A dead link or a mistyped hash is not the seller's fault.
+- **One vote per purchase.** The reputation key is the order id alone. Several cases may be filed for an order (the same file cannot be filed twice), but only one counts toward `seller_record`. The first ruled case counts. A later case replaces it only if it judges a delivery with a higher `seq` in `receipt.deliveries`; the tally then moves from the old verdict to the new one and the number of judged purchases does not change. An equal or lower `seq` is ruled `NOT_A_NEWER_DELIVERY` and moves nothing. `counted_case_for_order(order_id)` shows which case counts.
+- **Refusals move no tally.** An unpaid, test or uncounted order, a receipt that does not match the filing, a seller mismatch, a file that is not in `receipt.deliveries`, and a hash mismatch all return no seller, so the seller's record is unchanged.
+- **UNDETERMINED does not count against a seller.** It appears as `inconclusive` once the order and file are authenticated (a dead link, too little evidence). `INVALID_EVIDENCE` never reaches the tally.
 - **Anyone may file and rule.** No operator gate. Input is checked before consensus; the receipt check is inside it.
 - **`gl.vm.run_nondet` with a hand-written validator**, not `prompt_comparative`, because the compared set is a record of facts plus a label.
 - **No dependencies beyond the SDK.** `zipfile` and `hashlib` are in the runner; a 30-line reader replaces `io`, which the linter forbids.

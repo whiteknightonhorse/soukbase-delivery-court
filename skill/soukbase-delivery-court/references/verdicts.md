@@ -6,7 +6,8 @@ Order in which the court decides. The first rule that applies ends the review.
 |---|---|---|---|---|
 | 1 | Receipt for `order_id` not found | INVALID_EVIDENCE | ORDER_NOT_FOUND | no |
 | 1 | Receipt names another order, listing or transaction | INVALID_EVIDENCE | RECEIPT_MISMATCH | no |
-| 1 | Order state is `refunded` | UNDETERMINED | ORDER_REFUNDED | no |
+| 1 | Order state is not `paid`, or `is_test` is true, or `counted` is false | INVALID_EVIDENCE | ORDER_NOT_PAID | no |
+| 1 | The filed SHA-256 is not in `receipt.deliveries` | INVALID_EVIDENCE | FILE_NOT_OF_ORDER | no |
 | 2 | Listing not found | UNDETERMINED | LISTING_NOT_FOUND | no |
 | 2 | Listing seller differs from receipt seller | INVALID_EVIDENCE | SELLER_MISMATCH | no |
 | 3 | Delivery URL answers 4xx | UNDETERMINED | ARTIFACT_UNREACHABLE | no |
@@ -22,3 +23,9 @@ Order in which the court decides. The first rule that applies ends the review.
 
 Failures that record nothing (the transaction fails and the case stays FILED, so anyone can ask again):
 `[TRANSIENT]` a source answered 5xx or 429 or could not be reached; `[LLM_ERROR]` the model call failed or its answer was not the rubric JSON.
+
+Tally rules. Reputation is one vote per purchase, keyed by `order_id`.
+- `INVALID_EVIDENCE` never moves `seller_record`. That covers `ORDER_NOT_FOUND`, `RECEIPT_MISMATCH`, `ORDER_NOT_PAID`, `FILE_NOT_OF_ORDER`, `SELLER_MISMATCH` and `SHA_MISMATCH`: these return no seller.
+- Only a ruling reached after the order is paid and the file is in `receipt.deliveries` counts. `UNDETERMINED` then counts as inconclusive.
+- A later case for the same order counts only if it judges a delivery with a higher `seq` than the one already counted. The tally moves from the old verdict to the new one and the number of judged purchases stays the same. An equal or lower `seq` is ruled `INVALID_EVIDENCE` with code `NOT_A_NEWER_DELIVERY` and moves nothing.
+- `counted_case_for_order(order_id)` returns the case id that currently counts for the order, or an empty string.

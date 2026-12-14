@@ -303,7 +303,7 @@ def _facts_blank() -> dict:
     return {
         "order_status": None, "order_state": None, "listing_status": None,
         "listing_updated_at": None, "promise_hash": None, "seller_handle": None,
-        "listing_edited_after_order": None, "artifact_status": None,
+        "listing_edited_after_order": None, "delivery_seq": None, "artifact_status": None,
         "artifact_bytes": None, "artifact_sha256": None, "listing_size_bytes": None,
         "size_check": None, "evidence_hash": None,
     }
@@ -314,6 +314,27 @@ def _result(verdict: str, code: str, facts: dict, checks=None, reasons=None) -> 
         "verdict": verdict, "code": code, "facts": facts,
         "commentary": {"checks": checks or {}, "reasons": reasons or []},
     }
+
+
+def _refuse(code: str, facts: dict) -> dict:
+    """The evidence does not authenticate this filing to the purchase. No seller is
+    returned, so the ruling cannot touch any tally."""
+    facts["seller_handle"] = None
+    facts["delivery_seq"] = None
+    return _result(INVALID_EVIDENCE, code, facts)
+
+
+def _seq_of_sha(receipt: dict, sha: str):
+    """Highest seq of a delivery in the receipt whose sha256 equals `sha`, else None."""
+    best = None
+    ds = receipt.get("deliveries")
+    for d in (ds if isinstance(ds, list) else []):
+        if not isinstance(d, dict) or str(d.get("sha256") or "").lower() != sha:
+            continue
+        q = d.get("seq")
+        if isinstance(q, int) and not isinstance(q, bool) and (best is None or q > best):
+            best = q
+    return best
 
 
 def observe(inp: dict, claim: str) -> dict:
@@ -331,9 +352,15 @@ def observe(inp: dict, claim: str) -> dict:
     r_seller = (receipt.get("seller") or {}).get("handle")
     f["seller_handle"] = r_seller
     if str(receipt.get("order_id") or "").lower() != inp["order_id"] or r_slug != inp["slug"] or r_tx != inp["tx"]:
-        return _result(INVALID_EVIDENCE, "RECEIPT_MISMATCH", f)
-    if f["order_state"] == "refunded":
-        return _result(UNDETERMINED, "ORDER_REFUNDED", f)
+        return _refuse("RECEIPT_MISMATCH", f)
+    # Only a paid, live, counted order can carry a vote.
+    if f["order_state"] != "paid" or receipt.get("is_test") is not False or receipt.get("counted") is not True:
+        return _refuse("ORDER_NOT_PAID", f)
+    # The judged file must be one of the copies Soukbase delivered for this order.
+    seq = _seq_of_sha(receipt, inp["sha"])
+    if seq is None:
+        return _refuse("FILE_NOT_OF_ORDER", f)
+    f["delivery_seq"] = seq
 
     # 2. The promise: the live listing.
     st, listing = _get_json(SOUKBASE + "/api/v1/listings/" + inp["slug"])
@@ -346,7 +373,7 @@ def observe(inp: dict, claim: str) -> dict:
     f["listing_size_bytes"] = promise["size_bytes"] if isinstance(promise["size_bytes"], int) else None
     l_seller = (listing.get("seller") or {}).get("handle")
     if l_seller != r_seller:
-        return _result(INVALID_EVIDENCE, "SELLER_MISMATCH", f)
+        return _refuse("SELLER_MISMATCH", f)
     f["listing_edited_after_order"] = f["listing_updated_at"] > str(receipt.get("created_at"))
 
     # 3. The delivered file.
@@ -363,7 +390,7 @@ def observe(inp: dict, claim: str) -> dict:
     f["artifact_bytes"] = len(body)
     f["artifact_sha256"] = hashlib.sha256(body).hexdigest()
     if f["artifact_sha256"] != inp["sha"]:
-        return _result(INVALID_EVIDENCE, "SHA_MISMATCH", f)
+        return _refuse("SHA_MISMATCH", f)
 
     # 4. Size against the promise (deterministic).
     f["size_check"] = _size_check(promise["size_bytes"], len(body))
@@ -440,7 +467,10 @@ class Case:
 class SoukbaseDeliveryCourt(gl.contract.Contract):
     cases: gl.storage.TreeMap[str, Case]
     next_id: u256
-    case_of_order: gl.storage.TreeMap[str, str]  # "<order_id>:<sha256>" -> case id
+    case_of_order: gl.storage.TreeMap[str, str]  # "<order_id>:<sha256>" -> case id (exact refiling guard)
+    vote_case: gl.storage.TreeMap[str, str]  # order_id -> the one case that counts for the seller
+    vote_seq: gl.storage.TreeMap[str, u256]  # order_id -> seq of the delivery that case judged
+    vote_key: gl.storage.TreeMap[str, str]  # order_id -> "<seller>|<LABEL>" tally slot it sits in
     cases_of_listing: gl.storage.TreeMap[str, gl.storage.DynArray[str]]
     tally: gl.storage.TreeMap[str, u256]  # "<seller>|<LABEL>" -> count
     trusted_hosts: str
@@ -504,11 +534,21 @@ class SoukbaseDeliveryCourt(gl.contract.Contract):
         c.facts = json.dumps(out["facts"], sort_keys=True)
         c.commentary = json.dumps(out["commentary"], sort_keys=True)
         handle = out["facts"].get("seller_handle")
-        if handle:
-            c.seller = handle
-            label = out["verdict"] if out["verdict"] in (AS_LISTED, NOT_AS_LISTED) else "INCONCLUSIVE"
-            key = handle + "|" + label
-            self.tally[key] = int(self.tally.get(key, 0)) + 1
+        seq = out["facts"].get("delivery_seq")
+        oid = c.order_id
+        if handle and seq is not None:
+            if oid in self.vote_seq and seq <= int(self.vote_seq[oid]):
+                # Same or older delivery of an already judged purchase: no second vote.
+                c.verdict, c.code = INVALID_EVIDENCE, "NOT_A_NEWER_DELIVERY"
+            else:
+                c.seller = handle
+                label = out["verdict"] if out["verdict"] in (AS_LISTED, NOT_AS_LISTED) else "INCONCLUSIVE"
+                key = handle + "|" + label
+                if oid in self.vote_key:  # authenticated replacement: move old -> new, count stays 1
+                    old = self.vote_key[oid]
+                    self.tally[old] = int(self.tally.get(old, 0)) - 1
+                self.tally[key] = int(self.tally.get(key, 0)) + 1
+                self.vote_case[oid], self.vote_seq[oid], self.vote_key[oid] = case_id, seq, key
         return json.dumps({"case_id": case_id, "verdict": c.verdict, "code": c.code,
                            "seller": c.seller, "facts": out["facts"]}, sort_keys=True)
 
@@ -535,6 +575,11 @@ class SoukbaseDeliveryCourt(gl.contract.Contract):
     def case_id_for_order(self, order_id: str, delivery_sha256: str) -> str:
         """The case filed for this order and this delivered file, or an empty string."""
         return self.case_of_order.get(order_id.strip().lower() + ":" + delivery_sha256.strip().lower(), "")
+
+    @gl.public.view
+    def counted_case_for_order(self, order_id: str) -> str:
+        """The one case whose verdict currently counts for this purchase, or an empty string."""
+        return self.vote_case.get(order_id.strip().lower(), "")
 
     @gl.public.view
     def list_by_listing(self, listing_slug: str) -> list:

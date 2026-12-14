@@ -54,13 +54,14 @@ def test_insufficient_evidence_is_undetermined(court, world):
 
 
 def test_sha_mismatch_is_invalid_evidence_and_skips_the_model(court, world):
-    world.all(judgement=None)  # any model call would fail: no mock registered
+    # The receipt lists the filed hash, but the file at the filer's URL hashes differently.
+    world.all(receipt=receipt_json(deliveries=[(1, sha(b"some other file"))]), judgement=None)
     cid = file_default(court, ARTIFACT, delivery_sha256=sha(b"some other file"))
     court.rule(cid)
     c = ruled(court, cid)
     assert (c["verdict"], c["code"]) == ("INVALID_EVIDENCE", "SHA_MISMATCH")
     assert c["facts"]["artifact_sha256"] == sha(ARTIFACT)
-    assert court.seller_record(SELLER) == {"handle": SELLER, "as_listed": 0, "not_as_listed": 0, "inconclusive": 1}
+    assert court.seller_record(SELLER) == {"handle": SELLER, "as_listed": 0, "not_as_listed": 0, "inconclusive": 0}
 
 
 def test_size_mismatch_is_not_as_listed_without_the_model(court, world):
@@ -92,7 +93,7 @@ def test_listing_404_is_undetermined(court, world):
 
 
 def test_artifact_404_is_undetermined(court, world):
-    world.all(artifact_status=404, artifact=b"not found", judgement=None)
+    world.all(receipt=receipt_json(deliveries=[(1, sha(ARTIFACT))]), artifact_status=404, artifact=b"not found", judgement=None)
     cid = file_default(court)
     court.rule(cid)
     c = ruled(court, cid)
@@ -131,7 +132,7 @@ def test_receipt_tx_must_match_payment_tx(court, world):
 # ----------------------------------------------------- failures that do not record
 
 def test_server_error_is_transient_and_records_nothing(court, world, direct_vm):
-    world.all(artifact_status=503, artifact=b"", judgement=None)
+    world.all(receipt=receipt_json(deliveries=[(1, sha(ARTIFACT))]), artifact_status=503, artifact=b"", judgement=None)
     cid = file_default(court)
     with direct_vm.expect_revert("[TRANSIENT]"):
         court.rule(cid)
@@ -309,7 +310,7 @@ def _captured(court, world, direct_vm):
 
 def test_both_transient_agree(court, world, direct_vm):
     _captured(court, world, direct_vm)
-    world.all(artifact_status=503, artifact=b"", judgement=None)
+    world.all(receipt=receipt_json(deliveries=[(1, sha(VERIFIER_ZIP))]), artifact_status=503, artifact=b"", judgement=None)
     assert direct_vm.run_validator(leader_error=Exception("[TRANSIENT] artifact host unavailable")) is True
 
 
@@ -343,9 +344,10 @@ def test_fixtures_are_within_the_size_band_and_the_model_sees_their_content(cour
     assert ruled(court, good_id)["verdict"] == "AS_LISTED"
     assert ruled(court, good_id)["facts"]["size_check"] == "within_tolerance"
 
-    world.all(artifact=bad, listing=listing_json(meta["listing_size_bytes"]), judgement=None)
+    world.all(artifact=bad, receipt=receipt_json(order_id="ord_second_purchase", deliveries=[(1, sha(bad))]),
+              listing=listing_json(meta["listing_size_bytes"]), judgement=None)
     world.llm(r"(?s)ZIP archive.*csvdedupe/__main__\.py.*nothing to do with webhooks", BAD_JUDGEMENT)
-    bad_id = file_default(court, bad)
+    bad_id = file_default(court, bad, order_id="ord_second_purchase")
     court.rule(bad_id)
     assert ruled(court, bad_id)["verdict"] == "NOT_AS_LISTED"
     assert court.seller_record(SELLER)["as_listed"] == 1 and court.seller_record(SELLER)["not_as_listed"] == 1
@@ -367,7 +369,7 @@ def test_compressed_zip_is_read(court, world, direct_vm):
 def test_binary_and_corrupt_zip_do_not_crash(court, world, direct_vm):
     for blob, needle in ((bytes(range(256)), "BINARY file"), (b"PK\x03\x04garbage", "could not be read as a zip")):
         oid = "ord_" + sha(blob)[:12]
-        world.all(artifact=blob, receipt=receipt_json(order_id=oid), judgement=None)
+        world.all(artifact=blob, receipt=receipt_json(order_id=oid, deliveries=[(1, sha(blob))]), judgement=None)
         world.llm(needle, dict(GOOD_JUDGEMENT, evidence_sufficient=False))
         cid = file_default(court, blob, order_id=oid)
         court.rule(cid)
@@ -393,3 +395,150 @@ def test_promise_sent_to_the_model_leaves_out_the_free_text_description(court, w
     cid = file_default(court)
     court.rule(cid)
     assert ruled(court, cid)["verdict"] == "AS_LISTED"
+
+
+# ------------------------------------------- order-bound reputation (one vote per purchase)
+
+ART_A = b"first delivered copy of the order"
+ART_B = b"second delivered copy of the order"
+ZERO = {"handle": SELLER, "as_listed": 0, "not_as_listed": 0, "inconclusive": 0}
+
+
+def record(court):
+    return court.seller_record(SELLER)
+
+
+def counted(rec):
+    return rec["as_listed"] + rec["not_as_listed"] + rec["inconclusive"]
+
+
+@pytest.mark.parametrize("over", [
+    {"state": "refunded"}, {"state": "refund_requested"}, {"state": "disputed"}, {"state": "created"},
+    {"is_test": True}, {"counted": False},
+])
+def test_unpaid_or_uncounted_order_is_refused_and_tally_unmoved(court, world, over):
+    world.all(receipt=receipt_json(deliveries=[(1, sha(ARTIFACT))], **over), judgement=None)
+    cid = file_default(court)
+    court.rule(cid)
+    c = ruled(court, cid)
+    assert (c["verdict"], c["code"], c["seller"]) == ("INVALID_EVIDENCE", "ORDER_NOT_PAID", "")
+    assert record(court) == ZERO
+
+
+def test_unrelated_file_is_refused_and_tally_unmoved(court, world):
+    # A valid file that fits the listing, but the receipt never delivered it for this order.
+    world.all(artifact=VERIFIER_ZIP, receipt=receipt_json(deliveries=[(1, sha(ART_A))]), judgement=None)
+    cid = file_default(court, VERIFIER_ZIP)
+    court.rule(cid)
+    c = ruled(court, cid)
+    assert (c["verdict"], c["code"], c["seller"]) == ("INVALID_EVIDENCE", "FILE_NOT_OF_ORDER", "")
+    assert c["facts"]["delivery_seq"] is None and c["facts"]["artifact_sha256"] is None
+    assert record(court) == ZERO
+
+
+def test_order_without_any_delivery_is_refused(court, world):
+    world.all(receipt=receipt_json(deliveries=[]), judgement=None)
+    cid = file_default(court)
+    court.rule(cid)
+    assert ruled(court, cid)["code"] == "FILE_NOT_OF_ORDER" and record(court) == ZERO
+
+
+def test_receipt_mismatch_returns_no_seller_and_moves_nothing(court, world):
+    dl = [(1, sha(ARTIFACT))]
+    for n, bad in enumerate((receipt_json(slug="some-other-listing", deliveries=dl),
+                             receipt_json(tx="0x" + "ab" * 32, deliveries=dl),
+                             receipt_json(order_id="ord_someone_elses_order", deliveries=dl))):
+        world.all(receipt=bad, judgement=None)
+        cid = file_default(court, order_id="ord_mismatch_%d" % n)  # a fresh order each time, never a repeat
+        court.rule(cid)
+        c = ruled(court, cid)
+        assert (c["code"], c["seller"], c["facts"]["seller_handle"]) == ("RECEIPT_MISMATCH", "", None)
+        assert record(court) == ZERO
+
+
+def test_seller_mismatch_between_listing_and_receipt_moves_nothing(court, world):
+    lst = listing_json(len(ARTIFACT))
+    lst["seller"] = {"handle": "another-seller"}
+    world.all(receipt=receipt_json(deliveries=[(1, sha(ARTIFACT))]), listing=lst, judgement=None)
+    cid = file_default(court)
+    court.rule(cid)
+    c = ruled(court, cid)
+    assert (c["code"], c["seller"]) == ("SELLER_MISMATCH", "")
+    assert record(court) == ZERO and court.seller_record("another-seller")["inconclusive"] == 0
+
+
+def test_happy_path_paid_and_delivered_file_counts_once(court, world):
+    world.all(artifact=ART_A, receipt=receipt_json(deliveries=[(1, sha(ART_A))]))
+    cid = file_default(court, ART_A)
+    court.rule(cid)
+    c = ruled(court, cid)
+    assert (c["verdict"], c["seller"], c["facts"]["delivery_seq"]) == ("AS_LISTED", SELLER, 1)
+    assert record(court) == dict(ZERO, as_listed=1)
+    assert court.counted_case_for_order(ORDER) == cid
+
+
+def test_repeated_filing_of_the_same_order_adds_no_second_vote(court, world, direct_vm):
+    world.all(artifact=ART_A, receipt=receipt_json(deliveries=[(1, sha(ART_A))]))
+    first = file_default(court, ART_A)
+    court.rule(first)
+    # Same file again: refused at filing. A different, filer-supplied hash: refused at ruling.
+    with direct_vm.expect_revert("already exists"):
+        file_default(court, ART_A, claim="again")
+    world.all(artifact=ART_B, receipt=receipt_json(deliveries=[(1, sha(ART_A))]), judgement=None)
+    second = file_default(court, ART_B)
+    court.rule(second)
+    assert ruled(court, second)["code"] == "FILE_NOT_OF_ORDER"
+    assert record(court) == dict(ZERO, as_listed=1)
+    assert court.counted_case_for_order(ORDER) == first
+
+
+def test_second_filing_of_an_already_counted_delivery_seq_adds_no_vote(court, world):
+    # Two copies listed under the same seq: whichever is ruled first counts, the other is refused.
+    rc = receipt_json(deliveries=[(1, sha(ART_A)), (1, sha(ART_B))])
+    world.all(artifact=ART_A, receipt=rc)
+    first = file_default(court, ART_A)
+    court.rule(first)
+    world.all(artifact=ART_B, receipt=rc)
+    second = file_default(court, ART_B)
+    court.rule(second)
+    assert (ruled(court, second)["code"], ruled(court, second)["seller"]) == ("NOT_A_NEWER_DELIVERY", "")
+    assert record(court) == dict(ZERO, as_listed=1)
+
+
+def test_authenticated_replacement_moves_the_tally_old_to_new(court, world):
+    rc = receipt_json(deliveries=[(1, sha(ART_A)), (2, sha(ART_B))])
+    world.all(artifact=ART_A, receipt=rc)
+    first = file_default(court, ART_A)
+    court.rule(first)
+    assert record(court) == dict(ZERO, as_listed=1)
+    world.all(artifact=ART_B, receipt=rc, judgement=BAD_JUDGEMENT)
+    second = file_default(court, ART_B)
+    court.rule(second)
+    c = ruled(court, second)
+    assert (c["verdict"], c["seller"], c["facts"]["delivery_seq"]) == ("NOT_AS_LISTED", SELLER, 2)
+    assert record(court) == dict(ZERO, not_as_listed=1)  # old verdict removed, new added, still one vote
+    assert counted(record(court)) == 1 and court.counted_case_for_order(ORDER) == second
+
+
+@pytest.mark.parametrize("first_seq,second_seq", [(2, 1), (2, 2)])
+def test_lower_or_equal_seq_replacement_is_refused(court, world, first_seq, second_seq):
+    rc = receipt_json(deliveries=[(first_seq, sha(ART_A)), (second_seq, sha(ART_B))])
+    world.all(artifact=ART_A, receipt=rc)
+    first = file_default(court, ART_A)
+    court.rule(first)
+    world.all(artifact=ART_B, receipt=rc, judgement=BAD_JUDGEMENT)
+    second = file_default(court, ART_B)
+    court.rule(second)
+    c = ruled(court, second)
+    assert (c["verdict"], c["code"], c["seller"]) == ("INVALID_EVIDENCE", "NOT_A_NEWER_DELIVERY", "")
+    assert record(court) == dict(ZERO, as_listed=1) and court.counted_case_for_order(ORDER) == first
+
+
+def test_replacement_of_an_inconclusive_verdict_keeps_one_vote(court, world):
+    rc = receipt_json(deliveries=[(1, sha(ART_A)), (2, sha(ART_B))])
+    world.all(artifact=ART_A, receipt=rc, judgement=dict(GOOD_JUDGEMENT, evidence_sufficient=False))
+    court.rule(file_default(court, ART_A))
+    assert record(court) == dict(ZERO, inconclusive=1)
+    world.all(artifact=ART_B, receipt=rc)
+    court.rule(file_default(court, ART_B))
+    assert record(court) == dict(ZERO, as_listed=1)

@@ -32,10 +32,15 @@ def listing_json(size_bytes=len(ARTIFACT), updated_at="2026-12-07T13:45:27.125Z"
     }
 
 
-def receipt_json(slug=SLUG, tx=TX, seller=SELLER, state="paid", order_id=ORDER):
+def receipt_json(slug=SLUG, tx=TX, seller=SELLER, state="paid", order_id=ORDER,
+                 is_test=False, counted=True, deliveries=()):
+    """Shape of GET /api/v1/receipts/<order> as documented at soukbase.com/docs/api.
+    `deliveries` is a list of (seq, sha256) pairs."""
     return {
         "order_id": order_id, "listing": {"slug": slug}, "seller": {"handle": seller},
-        "tx_hash": tx, "state": state, "created_at": "2026-11-23T10:50:59.634Z",
+        "tx_hash": tx, "state": state, "is_test": is_test, "counted": counted,
+        "created_at": "2026-11-23T10:50:59.634Z",
+        "deliveries": [{"seq": q, "sha256": h, "at": "2026-11-23T10:51:59.000Z"} for q, h in deliveries],
     }
 
 
@@ -71,7 +76,7 @@ class World:
     def all(self, *, receipt=None, receipt_status=200, listing=None, listing_status=200,
             artifact=ARTIFACT, artifact_status=200, judgement=GOOD_JUDGEMENT):
         self.vm.clear_mocks()
-        self.web(r"soukbase\.com/api/v1/receipts/", receipt_status, receipt or receipt_json())
+        self.web(r"soukbase\.com/api/v1/receipts/", receipt_status, receipt or receipt_json(deliveries=[(1, sha(artifact))]))
         self.web(r"soukbase\.com/api/v1/listings/", listing_status, listing or listing_json(len(artifact)))
         self.web(r"files\.example\.org/", artifact_status, artifact)
         if judgement is not None:

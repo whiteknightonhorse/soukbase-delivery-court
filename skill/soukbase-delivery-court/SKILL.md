@@ -88,10 +88,10 @@ Default network is the Bradbury testnet. `GENLAYER_NETWORK=studionet` selects St
 |---|---|---|
 | `AS_LISTED` | Receipt, hash and size check out and the model found the file matches the promise. | as_listed |
 | `NOT_AS_LISTED` | The size is far from the promise, or the model found the purpose, category or `works_with` does not match, or the file is what `do_not_use_for` excludes. | not_as_listed |
-| `UNDETERMINED` | The listing or file could not be read, the order was refunded, or the evidence was not enough to judge. | inconclusive |
-| `INVALID_EVIDENCE` | The filing does not match the facts: no such order, wrong listing or transaction, or the file's hash differs from the filing. | inconclusive |
+| `UNDETERMINED` | The listing or file could not be read, or the evidence was not enough to judge (the order and file were already authenticated). | inconclusive |
+| `INVALID_EVIDENCE` | The filing does not match the facts: no such order, wrong listing, seller or transaction, the order is not paid (refunded, test, uncounted: `ORDER_NOT_PAID`), the file is not one delivered for the order (`FILE_NOT_OF_ORDER`), the hash differs from the filing, or the delivery is not newer than the one already counted (`NOT_A_NEWER_DELIVERY`). | nothing (no tally change) |
 
-Codes are listed in `references/verdicts.md`. `seller_record(handle)` returns the three counts.
+Codes are listed in `references/verdicts.md`. `seller_record(handle)` returns the three counts. Each paid order contributes one vote: a later case for the same order replaces the counted one only if it judges a delivery with a higher `seq` in the receipt's `deliveries`, and then the tally moves from the old verdict to the new one. `counted_case_for_order(order_id)` returns the case that currently counts.
 
 ## Rubric and decision output (Internet Court adapter shape)
 
